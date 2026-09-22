@@ -1,6 +1,6 @@
 {
   "name": "claselab",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Graba tus clases, obtén transcripción, resúmenes, notas de estudio, quiz y flashcards con IA. PWA offline-first.",
   "scripts": {
     "login": "vercel login",

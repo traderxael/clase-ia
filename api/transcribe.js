@@ -1,7 +1,7 @@
 // Vercel serverless: transcribe audio con Whisper (Groq).
 // Configura en Vercel: GROQ_API_KEY (gratuita en console.groq.com/keys).
-// El cliente envía los bytes crudos del audio con cabeceras x-audio-ext y opcionalmente x-groq-key.
-export const config = { api: { bodyParser: false } };
+// El cliente envía los bytes crudos del audio con cabeceras x-audio-ext y opcionalmente x-groq-key / x-audio-prompt.
+export const config = { api: { bodyParser: false }, maxDuration: 60 };
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const MAX_BYTES = 24 * 1024 * 1024; // Groq acepta hasta 25 MB por archivo
@@ -24,6 +24,8 @@ export default async function handler(req, res) {
     form.append('model', 'whisper-large-v3-turbo');
     form.append('response_format', 'verbose_json');
     form.append('temperature', '0');
+    const prompt = String(req.headers['x-audio-prompt'] || '').slice(0, 200);
+    if (prompt) form.append('prompt', prompt);
 
     const r = await fetch(GROQ_URL, {
       method: 'POST',
