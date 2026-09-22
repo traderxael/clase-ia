@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ClaseLab — Estudia con IA</title>
+  <meta name="description" content="Graba tus clases, obtén transcripción, resúmenes, notas de estudio, quiz y flashcards con IA." />
+  <meta name="theme-color" content="#0f1226" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ClaseLab" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-180.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" onclick="showView('clases')" role="button" tabindex="0">
+      <div class="brand-mark">🎙️</div>
+      <div class="brand-text">
+        <h1>ClaseLab</h1>
+        <p>Graba · Resume · Estudia</p>
+      </div>
+    </div>
+    <button class="icon-btn" onclick="showView('ajustes')" title="Ajustes" aria-label="Ajustes">⚙️</button>
+  </header>
+
+  <main id="app">
+
+    <!-- ══════════ GRABAR ══════════ -->
+    <section id="view-grabar" class="view active">
+      <div class="card recorder-card">
+        <button id="rec-btn" class="rec-btn" onclick="toggleGrabacion()" aria-label="Grabar">
+          <span class="rec-inner" id="rec-inner">🎙️</span>
+        </button>
+        <div class="rec-timer" id="rec-timer">00:00</div>
+        <div class="rec-estado" id="rec-estado">Toca el micrófono para empezar</div>
+        <div class="nivel" id="nivel" hidden><div class="nivel-fill" id="nivel-fill"></div></div>
+        <div class="rec-actions" id="rec-actions" hidden>
+          <button class="btn ghost" id="btn-pausa" onclick="togglePausa()">⏸️ Pausar</button>
+          <button class="btn danger" onclick="detenerGrabacion()">⏹️ Terminar</button>
+        </div>
+        <div class="rec-segmentos" id="rec-segmentos" hidden></div>
+      </div>
+
+      <div class="card tips">
+        <h3>💡 Consejos</h3>
+        <ul>
+          <li>Súbete cerca del profesor o usa el teléfono en la mesa delante.</li>
+          <li>Cada clase se divide en segmentos de 10 min para poder transcribirla completa.</li>
+          <li>Al terminar, toca <b>Transcribir</b> y luego <b>Generar estudio</b>.</li>
+          <li>Funciona sin internet para grabar; la transcripción sí necesita conexión.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ══════════ CLASES ══════════ -->
+    <section id="view-clases" class="view">
+      <div class="section-head">
+        <h2>📚 Mis clases</h2>
+      </div>
+      <div class="search-row">
+        <input id="buscar-input" type="search" placeholder="🔍 Buscar clase…" oninput="renderLista()" />
+        <button class="icon-btn" onclick="document.getElementById('import-input').click()" title="Importar audio" aria-label="Importar audio">📥</button>
+        <input id="import-input" type="file" accept="audio/*" hidden onchange="importarAudio(this)" />
+      </div>
+      <div id="lista-clases" class="lista"></div>
+      <div id="empty-clases" class="empty" hidden>
+        <div class="empty-emoji">📖</div>
+        <p>Aún no tienes clases grabadas.<br />Ve a <b>Grabar</b> y captura tu primera clase.</p>
+        <button class="btn primary" onclick="showView('grabar')">🎙️ Grabar clase</button>
+      </div>
+    </section>
+
+    <!-- ══════════ DETALLE DE CLASE ══════════ -->
+    <section id="view-clase" class="view">
+      <div class="detail-head">
+        <button class="icon-btn" onclick="showView('clases')" aria-label="Volver">←</button>
+        <div class="detail-title-wrap">
+          <h2 id="det-titulo" class="detail-title" onclick="renombrarClase()" title="Toca para renombrar"></h2>
+          <p id="det-meta" class="detail-meta"></p>
+        </div>
+        <button class="icon-btn" onclick="borrarClase()" title="Eliminar clase" aria-label="Eliminar">🗑️</button>
+      </div>
+
+      <div class="card player-card" id="player-card" hidden>
+        <div class="player-row">
+          <button class="player-btn" id="btn-play" onclick="toggleReproduccion()" aria-label="Reproducir">▶️</button>
+          <div class="player-info">
+            <div class="player-estado" id="player-estado"></div>
+            <div class="player-bar"><div id="player-fill"></div></div>
+          </div>
+          <button class="player-speed" id="btn-speed" onclick="cambiarVelocidad()" title="Velocidad">1×</button>
+        </div>
+      </div>
+
+      <div class="card acciones-card">
+        <div class="acciones-row">
+          <button class="btn primary" id="btn-transcribir" onclick="transcribirClase()">📝 Transcribir</button>
+          <button class="btn violet" id="btn-estudio" onclick="generarEstudio()">🤖 Generar estudio</button>
+        </div>
+        <div class="progreso" id="progreso" hidden>
+          <div class="progreso-texto" id="progreso-texto"></div>
+          <div class="progreso-bar"><div id="progreso-fill"></div></div>
+        </div>
+        <div class="tema-row">
+          <input id="tema-input" type="text" placeholder="Enfoque opcional: p. ej. 'solo el capítulo 3'" />
+        </div>
+      </div>
+
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="transcripcion" onclick="setTab('transcripcion')">📄<span>Texto</span></button>
+        <button class="tab" data-tab="resumen" onclick="setTab('resumen')">⭐<span>Resumen</span></button>
+        <button class="tab" data-tab="notas" onclick="setTab('notas')">📝<span>Notas</span></button>
+        <button class="tab" data-tab="quiz" onclick="setTab('quiz')">✅<span>Quiz</span></button>
+        <button class="tab" data-tab="tarjetas" onclick="setTab('tarjetas')">🃏<span>Tarjetas</span></button>
+      </nav>
+
+      <div class="tab-body">
+        <div class="tab-pane" id="tab-transcripcion">
+          <div class="pane-actions"><button class="btn mini ghost" onclick="copiarSeccion('transcripcion')">📋 Copiar</button></div>
+          <div class="contenido texto" id="contenido-transcripcion"></div>
+        </div>
+        <div class="tab-pane" id="tab-resumen" hidden>
+          <div class="pane-actions">
+            <button class="btn mini ghost" onclick="copiarSeccion('resumen')">📋 Copiar</button>
+            <button class="btn mini ghost" onclick="compartirClase()">📤 Compartir todo</button>
+          </div>
+          <div class="contenido" id="contenido-resumen"></div>
+        </div>
+        <div class="tab-pane" id="tab-notas" hidden>
+          <div class="pane-actions">
+            <button class="btn mini ghost" onclick="copiarSeccion('notas')">📋 Copiar</button>
+            <button class="btn mini ghost" onclick="descargarNotas()">⬇️ Descargar .md</button>
+          </div>
+          <div class="contenido notas" id="contenido-notas"></div>
+        </div>
+        <div class="tab-pane" id="tab-quiz" hidden>
+          <div class="contenido" id="contenido-quiz"></div>
+        </div>
+        <div class="tab-pane" id="tab-tarjetas" hidden>
+          <div class="contenido" id="contenido-tarjetas"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════ AJUSTES ══════════ -->
+    <section id="view-ajustes" class="view">
+      <div class="section-head"><h2>⚙️ Ajustes</h2></div>
+
+      <div class="card">
+        <h3>🔑 Clave de Groq</h3>
+        <p class="muted">Necesaria para transcribir y generar estudio. Créala gratis en <b>console.groq.com/keys</b>. Si despliegas en Vercel, también puedes configurarla como variable <b>GROQ_API_KEY</b>.</p>
+        <div class="tema-row">
+          <input id="api-key-input" type="password" placeholder="gsk_..." autocomplete="off" />
+        </div>
+        <div class="acciones-row">
+          <button class="btn primary" onclick="guardarKey()">💾 Guardar</button>
+          <button class="btn ghost" onclick="borrarKey()">🗑️ Borrar</button>
+        </div>
+        <p class="ok-msg" id="key-estado"></p>
+      </div>
+
+      <div class="card">
+        <h3>📲 Instalar la app</h3>
+        <p class="muted">En Android: menú ⋮ del navegador → <b>Añadir a pantalla de inicio</b>. En iPhone: Compartir → <b>Añadir a inicio</b>.</p>
+        <button class="btn primary" id="btn-instalar" onclick="instalarPWA()" hidden>📲 Instalar ahora</button>
+      </div>
+
+      <div class="card">
+        <h3>💾 Almacenamiento</h3>
+        <p class="muted" id="storage-info">—</p>
+      </div>
+
+      <div class="card">
+        <h3>ℹ️ Acerca de</h3>
+        <p class="muted"><b>ClaseLab v1.0</b> — Grabadora de clases con IA: transcripción con Whisper y material de estudio (resumen, notas, quiz y flashcards) con Llama 3.3, vía Groq. Tus audios y notas se guardan solo en tu dispositivo.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" id="nav-grabar" onclick="showView('grabar')"><span>🎙️</span>Grabar</button>
+    <button class="nav-btn" id="nav-clases" onclick="showView('clases')"><span>📚</span>Clases</button>
+    <button class="nav-btn" id="nav-ajustes" onclick="showView('ajustes')"><span>⚙️</span>Ajustes</button>
+  </nav>
+
+  <div id="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
