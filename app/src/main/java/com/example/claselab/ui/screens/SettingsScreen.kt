@@ -82,6 +82,7 @@ fun SettingsScreen(
     val currentBitrate by viewModel.bitrate.collectAsState()
     val apiKey by viewModel.apiKey.collectAsState()
     val allClases by viewModel.allClases.collectAsState()
+    val allEventos by viewModel.allEventos.collectAsState()
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -100,6 +101,11 @@ fun SettingsScreen(
         it.transcripcion.split("\\s+".toRegex()).count { w -> w.isNotBlank() }
     }
     val bestQuiz = allClases.mapNotNull { it.quizMejor }.maxOrNull() ?: 0
+    val now = System.currentTimeMillis()
+    val pendingReviews = allClases.count { it.proximoRepaso > 0 && it.proximoRepaso <= now }
+    val completedReviews = allClases.sumOf { it.repasosCompletados }
+    val masteredCards = allClases.sumOf { it.tarjetasSabidas.size }
+    val pendingEvents = allEventos.count { !it.completado }
 
     if (showImportDialog) {
         AlertDialog(
@@ -397,6 +403,41 @@ fun SettingsScreen(
                     StatBox("Transcritas", "$transcribedCount", Modifier.weight(1f))
                     StatBox("Palabras", "$totalWords", Modifier.weight(1f))
                     StatBox("Mejor Quiz", "$bestQuiz ptos", Modifier.weight(1f))
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatBox("Repasos hoy", "$pendingReviews", Modifier.weight(1f))
+                    StatBox("Sesiones", "$completedReviews", Modifier.weight(1f))
+                    StatBox("Tarjetas", "$masteredCards", Modifier.weight(1f))
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = IndigoPrimary.copy(alpha = 0.1f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("🎯 Recomendación de estudio", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = IndigoPrimary)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = when {
+                                pendingReviews > 0 -> "Tienes $pendingReviews clase(s) para repasar hoy. Haz una sesión corta de 10–15 minutos antes de dormir."
+                                pendingEvents > 0 -> "No tienes repasos vencidos. Revisa tus $pendingEvents evento(s) pendientes y prepara tus apuntes."
+                                allClases.isEmpty() -> "Graba o importa una clase para empezar tu plan de estudio."
+                                else -> "Estás al día. Prueba el quiz de una clase para activar el repaso espaciado."
+                            },
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

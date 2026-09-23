@@ -459,11 +459,14 @@ fun ClassDetailScreen(
                 }
             }
 
+            ReviewPlanningCard(currentClase, viewModel)
+
             // Tabs Header
             val tabs = listOf(
                 Pair("transcripcion", "📄 Texto"),
                 Pair("resumen", "⭐ Resumen"),
                 Pair("notas", "📝 Notas"),
+                Pair("notas-propias", "✍️ Mis notas"),
                 Pair("quiz", "✅ Quiz"),
                 Pair("tarjetas", "🃏 Tarjetas")
             )
@@ -496,6 +499,7 @@ fun ClassDetailScreen(
                 "transcripcion" -> TranscriptTabContent(currentClase, context)
                 "resumen" -> SummaryTabContent(currentClase, context)
                 "notas" -> NotesTabContent(currentClase, context)
+                "notas-propias" -> NotasPropiasTabContent(currentClase, viewModel, playerState.currentPositionMs)
                 "quiz" -> QuizTabContent(currentClase, viewModel)
                 "tarjetas" -> FlashcardsTabContent(currentClase, viewModel)
             }
@@ -1376,6 +1380,161 @@ fun FlashcardsTabContent(clase: ClaseEntity, viewModel: ClaseLabViewModel) {
                 enabled = currentIndex < cards.size - 1
             ) {
                 Text("Siguiente →")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewPlanningCard(clase: ClaseEntity, viewModel: ClaseLabViewModel) {
+    val now = System.currentTimeMillis()
+    val pendiente = clase.proximoRepaso > 0 && clase.proximoRepaso <= now
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (pendiente) WarningAmber.copy(alpha = 0.15f) else SuccessGreen.copy(alpha = 0.12f)
+        ),
+        border = androidx.compose.foundation.BorderStroke(1.dp, (if (pendiente) WarningAmber else SuccessGreen).copy(alpha = 0.4f))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = if (pendiente) "⏰ Toca repasar esta clase" else "🧠 Entrena tu memoria",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = if (pendiente) WarningAmber else SuccessGreen
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (clase.proximoRepaso > 0) {
+                    "Próximo repaso: ${fmtFecha(clase.proximoRepaso)} · ${clase.repasosCompletados} sesión(es) completada(s)"
+                } else {
+                    "Programa repasos cortos: recordar es más fuerte que volver a leer."
+                },
+                fontSize = 12.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { viewModel.programarRepaso(clase, 1) },
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("Mañana", fontSize = 12.sp) }
+                Button(
+                    onClick = {
+                        viewModel.completarRepaso(clase)
+                        viewModel.activeDetailTab.value = "quiz"
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("Empezar repaso", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotasPropiasTabContent(
+    clase: ClaseEntity,
+    viewModel: ClaseLabViewModel,
+    currentPositionMs: Long
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    var noteText by remember { mutableStateOf("") }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("Guardar nota de clase") },
+            text = {
+                Column {
+                    Text("Escribe una idea, definición o pregunta para recordar.", fontSize = 13.sp)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = noteText,
+                        onValueChange = { noteText = it },
+                        placeholder = { Text("Ej. La Fotosíntesis ocurre en los cloroplastos") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (currentPositionMs > 0) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Se vinculará al audio en ${fmtReloj(currentPositionMs)}", fontSize = 11.5.sp, color = IndigoPrimary)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.addNota(clase, noteText, currentPositionMs)
+                    noteText = ""
+                    showDialog = false
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Cancelar") } }
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Tus notas de esta clase", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground)
+                        Text("Tus ideas importantes, siempre a mano.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(
+                        onClick = { showDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = VioletAccent),
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("+ Nota", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+
+        if (clase.notasPropias.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("✍️", fontSize = 32.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Todavía no hay notas propias", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Guarda definiciones, fórmulas o ideas que quieras memorizar.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+            }
+        } else {
+            clase.notasPropias.sortedBy { it.t }.forEach { nota ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (nota.t > 0) viewModel.seekPlayer(nota.t)
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(nota.texto, fontSize = 14.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onBackground)
+                            if (nota.t > 0) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("▶ Ir al audio · ${fmtReloj(nota.t)}", fontSize = 11.5.sp, color = IndigoPrimary)
+                            }
+                        }
+                        IconButton(onClick = { viewModel.deleteNota(clase, nota.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Eliminar nota", tint = DangerRed.copy(alpha = 0.8f))
+                        }
+                    }
+                }
             }
         }
     }

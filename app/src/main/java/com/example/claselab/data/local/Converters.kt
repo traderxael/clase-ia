@@ -4,6 +4,7 @@ import androidx.room.TypeConverter
 import com.example.claselab.data.model.ConceptoModel
 import com.example.claselab.data.model.FlashcardModel
 import com.example.claselab.data.model.MarcaModel
+import com.example.claselab.data.model.NotaPropiaModel
 import com.example.claselab.data.model.PreguntaExamenModel
 import com.example.claselab.data.model.QuizIntentoModel
 import com.example.claselab.data.model.QuizPreguntaModel
@@ -67,5 +68,12 @@ class Converters {
 
     @TypeConverter
     fun toQuizIntentoList(value: String?): List<QuizIntentoModel> =
+        if (value.isNullOrEmpty()) emptyList() else try { json.decodeFromString(value) } catch (e: Exception) { emptyList() }
+
+    @TypeConverter
+    fun fromNotaPropiaList(value: List<NotaPropiaModel>?): String = json.encodeToString(value ?: emptyList())
+
+    @TypeConverter
+    fun toNotaPropiaList(value: String?): List<NotaPropiaModel> =
         if (value.isNullOrEmpty()) emptyList() else try { json.decodeFromString(value) } catch (e: Exception) { emptyList() }
 }

@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.claselab.ui.components.ClaseLabBottomNav
 import com.example.claselab.ui.components.ClaseLabTopBar
+import com.example.claselab.ui.screens.AgendaScreen
 import com.example.claselab.ui.screens.ClassDetailScreen
 import com.example.claselab.ui.screens.ClassesListScreen
 import com.example.claselab.ui.screens.RecorderScreen
@@ -145,6 +146,7 @@ fun ClaseLabApp(
                     onNavigateToDetail = { currentScreen = "detalle" },
                     onNavigateToRecord = { currentScreen = "grabar" }
                 )
+                "agenda" -> AgendaScreen(viewModel = viewModel)
                 "detalle" -> ClassDetailScreen(
                     viewModel = viewModel,
                     onNavigateBack = {

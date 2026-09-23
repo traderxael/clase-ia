@@ -4,7 +4,9 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.example.claselab.data.local.ClaseDao
+import com.example.claselab.data.local.EventoDao
 import com.example.claselab.data.model.ClaseEntity
+import com.example.claselab.data.model.EventoEntity
 import com.example.claselab.data.model.MarcaModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +39,8 @@ data class BackupPayload(
 
 class ClaseRepository(
     private val context: Context,
-    private val claseDao: ClaseDao
+    private val claseDao: ClaseDao,
+    private val eventoDao: EventoDao
 ) {
     private val prefs = context.getSharedPreferences("claselab_prefs", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
@@ -52,6 +55,15 @@ class ClaseRepository(
     val apiKey = _apiKey.asStateFlow()
 
     val allClases: Flow<List<ClaseEntity>> = claseDao.getAllClases()
+    val allEventos: Flow<List<EventoEntity>> = eventoDao.getAllEventos()
+
+    suspend fun saveEvento(evento: EventoEntity) = withContext(Dispatchers.IO) {
+        eventoDao.insertOrUpdate(evento)
+    }
+
+    suspend fun deleteEvento(id: String) = withContext(Dispatchers.IO) {
+        eventoDao.deleteById(id)
+    }
 
     fun getClaseById(id: String): Flow<ClaseEntity?> = claseDao.getClaseById(id)
 
@@ -69,7 +81,6 @@ class ClaseRepository(
         claseDao.deleteById(clase.id)
     }
 
-    // Settings
     fun setTheme(theme: String) {
         prefs.edit().putString("theme", theme).apply()
         _themeState.value = theme
@@ -79,6 +90,12 @@ class ClaseRepository(
         prefs.edit().putInt("bitrate", bitrate).apply()
         _bitrateState.value = bitrate
     }
+
+    fun setStudyStreak(value: Int) {
+        prefs.edit().putInt("study_streak", value).apply()
+    }
+
+    fun getStudyStreak(): Int = prefs.getInt("study_streak", 0)
 
     fun setApiKey(key: String) {
         prefs.edit().putString("api_key", key.trim()).apply()
