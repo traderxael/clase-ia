@@ -1,0 +1,6 @@
+{
+  "name": "ClaseLab",
+  "description": "Graba tus clases, obtén transcripción, resúmenes, notas de estudio, quiz y flashcards con IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
