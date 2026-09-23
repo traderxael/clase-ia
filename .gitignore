@@ -2,3 +2,19 @@
 node_modules/
 *.log
 .vercel-backup-deploy
+
+# Android / Gradle
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+*.keystore
+!debug.keystore
+.env
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
