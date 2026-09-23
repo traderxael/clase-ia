@@ -1,0 +1,15 @@
+{
+  "name": "claselab",
+  "version": "2.0.0",
+  "description": "Graba tus clases, obtén transcripción, resúmenes, notas de estudio, quiz y flashcards con IA. PWA offline-first.",
+  "scripts": {
+    "login": "vercel login",
+    "dev": "vercel dev",
+    "deploy": "vercel deploy --prod --yes"
+  },
+  "keywords": ["clases", "estudio", "transcripcion", "whisper", "quiz", "flashcards", "pwa"],
+  "license": "MIT",
+  "devDependencies": {
+    "vercel": "^59.16.0"
+  }
+}
