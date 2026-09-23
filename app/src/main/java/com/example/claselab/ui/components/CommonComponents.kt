@@ -113,6 +113,7 @@ fun ClaseLabBottomNav(
         val items = listOf(
             Triple("grabar", "Grabar", "🎙️"),
             Triple("clases", "Clases", "📚"),
+            Triple("agenda", "Agenda", "🗓️"),
             Triple("ajustes", "Ajustes", "⚙️")
         )
 

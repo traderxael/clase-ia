@@ -11,6 +11,8 @@ import com.example.claselab.data.audio.PlayerState
 import com.example.claselab.data.audio.RecordingState
 import com.example.claselab.data.local.AppDatabase
 import com.example.claselab.data.model.ClaseEntity
+import com.example.claselab.data.model.EventoEntity
+import com.example.claselab.data.model.NotaPropiaModel
 import com.example.claselab.data.model.QuizIntentoModel
 import com.example.claselab.data.repository.ClaseRepository
 import com.example.claselab.data.repository.DraftRecording
@@ -33,7 +35,7 @@ import java.util.Locale
 
 class ClaseLabViewModel(application: Application) : AndroidViewModel(application) {
     private val database = AppDatabase.getDatabase(application)
-    private val repository = ClaseRepository(application, database.claseDao())
+    private val repository = ClaseRepository(application, database.claseDao(), database.eventoDao())
     val recorder = AudioRecorderManager(application)
     val player = AudioPlayerManager(application)
     private val aiService = GeminiAiService()
@@ -52,6 +54,9 @@ class ClaseLabViewModel(application: Application) : AndroidViewModel(application
     val draft: StateFlow<DraftRecording?> = _draft.asStateFlow()
 
     val allClases: StateFlow<List<ClaseEntity>> = repository.allClases
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allEventos: StateFlow<List<EventoEntity>> = repository.allEventos
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _selectedClaseId = MutableStateFlow<String?>(null)
@@ -235,6 +240,84 @@ class ClaseLabViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun addNota(clase: ClaseEntity, texto: String, posicionMs: Long = 0L) {
+        if (texto.isBlank()) return
+        viewModelScope.launch {
+            val nota = NotaPropiaModel(
+                id = "n${System.currentTimeMillis()}",
+                texto = texto.trim(),
+                t = posicionMs.coerceAtLeast(0L)
+            )
+            repository.saveClase(clase.copy(notasPropias = clase.notasPropias + nota))
+            _toastEvent.emit("Nota guardada ✓")
+        }
+    }
+
+    fun deleteNota(clase: ClaseEntity, notaId: String) {
+        viewModelScope.launch {
+            repository.saveClase(clase.copy(notasPropias = clase.notasPropias.filterNot { it.id == notaId }))
+        }
+    }
+
+    fun addEvento(titulo: String, fecha: Long, tipo: String, materia: String, notas: String) {
+        if (titulo.isBlank()) return
+        viewModelScope.launch {
+            val evento = EventoEntity(
+                id = "e${System.currentTimeMillis()}",
+                titulo = titulo.trim(),
+                fecha = fecha,
+                tipo = tipo,
+                materia = materia.trim(),
+                notas = notas.trim()
+            )
+            repository.saveEvento(evento)
+            _toastEvent.emit("Evento guardado ✓")
+        }
+    }
+
+    fun toggleEvento(evento: EventoEntity) {
+        viewModelScope.launch { repository.saveEvento(evento.copy(completado = !evento.completado)) }
+    }
+
+    fun deleteEvento(evento: EventoEntity) {
+        viewModelScope.launch { repository.deleteEvento(evento.id) }
+    }
+
+    fun programarRepaso(clase: ClaseEntity, dias: Int = 1) {
+        viewModelScope.launch {
+            val diasSeguro = dias.coerceIn(1, 60)
+            repository.saveClase(
+                clase.copy(
+                    ultimoRepaso = System.currentTimeMillis(),
+                    proximoRepaso = System.currentTimeMillis() + diasSeguro * 86_400_000L,
+                    intervaloDias = diasSeguro
+                )
+            )
+            _toastEvent.emit("Repaso programado para dentro de $diasSeguro días")
+        }
+    }
+
+    fun completarRepaso(clase: ClaseEntity) {
+        viewModelScope.launch {
+            val dias = when {
+                clase.intervaloDias <= 0 -> 1
+                clase.intervaloDias < 3 -> 3
+                clase.intervaloDias < 7 -> 7
+                else -> (clase.intervaloDias * 2).coerceAtMost(60)
+            }
+            repository.saveClase(
+                clase.copy(
+                    ultimoRepaso = System.currentTimeMillis(),
+                    proximoRepaso = System.currentTimeMillis() + dias * 86_400_000L,
+                    intervaloDias = dias,
+                    repasosCompletados = clase.repasosCompletados + 1
+                )
+            )
+            repository.setStudyStreak(repository.getStudyStreak() + 1)
+            _toastEvent.emit("Repaso completado ✓")
+        }
+    }
+
     fun deleteClase(clase: ClaseEntity) {
         viewModelScope.launch {
             player.release()
@@ -350,7 +433,23 @@ class ClaseLabViewModel(application: Application) : AndroidViewModel(application
             val attempt = QuizIntentoModel(fecha = nowStr, bien = correct, total = total)
             val updatedHistory = clase.quizHistorial + attempt
             val best = maxOf(clase.quizMejor ?: 0, correct)
-            repository.saveClase(clase.copy(quizMejor = best, quizHistorial = updatedHistory))
+            val ratio = if (total > 0) correct.toFloat() / total else 0f
+            val dias = when {
+                ratio >= 0.9f -> 7
+                ratio >= 0.7f -> 3
+                else -> 1
+            }
+            repository.saveClase(
+                clase.copy(
+                    quizMejor = best,
+                    quizHistorial = updatedHistory,
+                    ultimoRepaso = System.currentTimeMillis(),
+                    proximoRepaso = System.currentTimeMillis() + dias * 86_400_000L,
+                    intervaloDias = dias,
+                    repasosCompletados = clase.repasosCompletados + 1
+                )
+            )
+            repository.setStudyStreak(repository.getStudyStreak() + 1)
         }
     }
 

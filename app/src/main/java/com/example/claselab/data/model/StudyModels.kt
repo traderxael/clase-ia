@@ -44,6 +44,14 @@ data class QuizIntentoModel(
 )
 
 @Serializable
+data class NotaPropiaModel(
+    val id: String = "",
+    val texto: String = "",
+    val t: Long = 0L,
+    val creada: Long = System.currentTimeMillis()
+)
+
+@Serializable
 data class DominioModel(
     val quizMejor: Int? = null,
     val quizHistorial: List<QuizIntentoModel> = emptyList(),
