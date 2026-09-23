@@ -36,7 +36,9 @@ jobs:
 
       - name: Create debug keystore
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ -n "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 --decode > debug.keystore
+          else
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -alias androiddebugkey \
