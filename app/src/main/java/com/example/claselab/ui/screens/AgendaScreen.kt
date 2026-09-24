@@ -3,6 +3,7 @@ package com.example.claselab.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +57,10 @@ import com.example.claselab.ui.theme.VioletAccent
 import com.example.claselab.ui.theme.WarningAmber
 import com.example.claselab.ui.viewmodel.ClaseLabViewModel
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -75,6 +80,7 @@ fun AgendaScreen(
     var materia by remember { mutableStateOf("") }
     var notas by remember { mutableStateOf("") }
     var fecha by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var currentMonth by remember { mutableStateOf(YearMonth.now()) }
 
     val pendientes = eventos.filterNot { it.completado }
     val proximo = pendientes.minByOrNull { it.fecha }
@@ -182,6 +188,19 @@ fun AgendaScreen(
 
         Spacer(Modifier.height(14.dp))
 
+        MonthCalendar(
+            month = currentMonth,
+            eventos = eventos,
+            onPreviousMonth = { currentMonth = currentMonth.minusMonths(1) },
+            onNextMonth = { currentMonth = currentMonth.plusMonths(1) },
+            onDateSelected = { selectedDate ->
+                fecha = selectedDate.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                showEditor = true
+            }
+        )
+
+        Spacer(Modifier.height(14.dp))
+
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -233,6 +252,88 @@ fun AgendaScreen(
         Spacer(Modifier.height(24.dp))
     }
 }
+
+@Composable
+private fun MonthCalendar(
+    month: YearMonth,
+    eventos: List<EventoEntity>,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onDateSelected: (LocalDate) -> Unit
+) {
+    val firstDayOffset = month.atDay(1).dayOfWeek.value - 1
+    val daysInMonth = month.lengthOfMonth()
+    val monthLabel = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es")))
+    val today = LocalDate.now()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Calendario", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+                IconButton(onClick = onPreviousMonth) { Text("‹", fontSize = 25.sp, color = IndigoPrimary) }
+                Text(monthLabel.replaceFirstChar { it.uppercase(Locale("es")) }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = onNextMonth) { Text("›", fontSize = 25.sp, color = IndigoPrimary) }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth()) {
+                listOf("L", "M", "X", "J", "V", "S", "D").forEach { day ->
+                    Text(day, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            for (week in 0..5) {
+                Row(Modifier.fillMaxWidth()) {
+                    for (column in 0..6) {
+                        val day = week * 7 + column - firstDayOffset + 1
+                        if (day in 1..daysInMonth) {
+                            val date = month.atDay(day)
+                            val hasEvent = eventos.any { eventDate(it.fecha) == date }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onDateSelected(date) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        "$day",
+                                        fontSize = 12.sp,
+                                        fontWeight = if (date == today) FontWeight.ExtraBold else FontWeight.Normal,
+                                        color = when {
+                                            date == today -> Color.White
+                                            hasEvent -> IndigoPrimary
+                                            else -> MaterialTheme.colorScheme.onBackground
+                                        },
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(if (date == today) IndigoPrimary else Color.Transparent)
+                                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                                    )
+                                    if (hasEvent) {
+                                        Spacer(Modifier.height(1.dp))
+                                        Box(Modifier.size(4.dp).clip(RoundedCornerShape(50)).background(if (date == today) Color.White else WarningAmber))
+                                    }
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("Toca un día para crear un evento", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun eventDate(fecha: Long): LocalDate = java.time.Instant.ofEpochMilli(fecha).atZone(ZoneId.systemDefault()).toLocalDate()
 
 @Composable
 private fun EventoCard(

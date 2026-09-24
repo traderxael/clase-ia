@@ -48,7 +48,8 @@ data class NotaPropiaModel(
     val id: String = "",
     val texto: String = "",
     val t: Long = 0L,
-    val creada: Long = System.currentTimeMillis()
+    val creada: Long = System.currentTimeMillis(),
+    val adjuntos: List<String> = emptyList()
 )
 
 @Serializable

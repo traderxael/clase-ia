@@ -111,7 +111,7 @@ fun ClaseLabBottomNav(
         tonalElevation = 8.dp
     ) {
         val items = listOf(
-            Triple("grabar", "Grabar", "🎙️"),
+            Triple("inicio", "Inicio", "🏠"),
             Triple("clases", "Clases", "📚"),
             Triple("agenda", "Agenda", "🗓️"),
             Triple("ajustes", "Ajustes", "⚙️")

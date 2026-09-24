@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -85,6 +88,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.claselab.data.model.ClaseEntity
+import com.example.claselab.data.model.NotaPropiaModel
 import com.example.claselab.ui.components.fmtDur
 import com.example.claselab.ui.components.fmtFecha
 import com.example.claselab.ui.components.fmtReloj
@@ -1441,13 +1445,51 @@ private fun NotasPropiasTabContent(
     viewModel: ClaseLabViewModel,
     currentPositionMs: Long
 ) {
+    val context = LocalContext.current
     var showDialog by remember { mutableStateOf(false) }
     var noteText by remember { mutableStateOf("") }
+    var pendingAttachment by remember { mutableStateOf<String?>(null) }
+    var editingNota by remember { mutableStateOf<NotaPropiaModel?>(null) }
+    var editText by remember { mutableStateOf("") }
+
+    val attachmentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            pendingAttachment = uri.toString()
+            showDialog = true
+        }
+    }
+
+    if (editingNota != null) {
+        AlertDialog(
+            onDismissRequest = { editingNota = null },
+            title = { Text("Editar nota") },
+            text = {
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = { editText = it },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    editingNota?.let { viewModel.updateNota(clase, it.id, editText) }
+                    editingNota = null
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { editingNota = null }) { Text("Cancelar") } }
+        )
+    }
 
     if (showDialog) {
         AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = { Text("Guardar nota de clase") },
+            onDismissRequest = { showDialog = false; pendingAttachment = null },
+            title = { Text(if (pendingAttachment == null) "Guardar nota de clase" else "Adjuntar a una nota") },
             text = {
                 Column {
                     Text("Escribe una idea, definición o pregunta para recordar.", fontSize = 13.sp)
@@ -1463,16 +1505,21 @@ private fun NotasPropiasTabContent(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text("Se vinculará al audio en ${fmtReloj(currentPositionMs)}", fontSize = 11.5.sp, color = IndigoPrimary)
                     }
+                    if (pendingAttachment != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("📎 Archivo seleccionado", fontSize = 12.sp, color = IndigoPrimary)
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    viewModel.addNota(clase, noteText, currentPositionMs)
+                    viewModel.addNota(clase, noteText, currentPositionMs, listOfNotNull(pendingAttachment))
                     noteText = ""
+                    pendingAttachment = null
                     showDialog = false
                 }) { Text("Guardar") }
             },
-            dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Cancelar") } }
+            dismissButton = { TextButton(onClick = { showDialog = false; pendingAttachment = null }) { Text("Cancelar") } }
         )
     }
 
@@ -1486,7 +1533,10 @@ private fun NotasPropiasTabContent(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Tus notas de esta clase", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground)
-                        Text("Tus ideas importantes, siempre a mano.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Escribe, adjunta y vuelve a editar cuando quieras.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { attachmentLauncher.launch(arrayOf("image/*", "application/pdf")) }) {
+                        Icon(Icons.Default.AttachFile, contentDescription = "Adjuntar foto o archivo", tint = IndigoPrimary)
                     }
                     Button(
                         onClick = { showDialog = true },
@@ -1516,19 +1566,40 @@ private fun NotasPropiasTabContent(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            if (nota.t > 0) viewModel.seekPlayer(nota.t)
-                        },
+                        .clickable { if (nota.t > 0) viewModel.seekPlayer(nota.t) },
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                 ) {
                     Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(nota.texto, fontSize = 14.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onBackground)
+                            if (nota.texto.isNotBlank()) Text(nota.texto, fontSize = 14.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onBackground)
                             if (nota.t > 0) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text("▶ Ir al audio · ${fmtReloj(nota.t)}", fontSize = 11.5.sp, color = IndigoPrimary)
                             }
+                            nota.adjuntos.forEach { adjunto ->
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Text(
+                                    "📎 Abrir archivo adjunto",
+                                    fontSize = 12.sp,
+                                    color = IndigoPrimary,
+                                    modifier = Modifier.clickable {
+                                        runCatching {
+                                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                                data = android.net.Uri.parse(adjunto)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "Abrir adjunto"))
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        IconButton(onClick = {
+                            editingNota = nota
+                            editText = nota.texto
+                        }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Editar nota", tint = IndigoPrimary)
                         }
                         IconButton(onClick = { viewModel.deleteNota(clase, nota.id) }) {
                             Icon(Icons.Default.Delete, contentDescription = "Eliminar nota", tint = DangerRed.copy(alpha = 0.8f))

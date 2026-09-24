@@ -2,6 +2,7 @@ package com.example.claselab
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -29,6 +30,7 @@ import com.example.claselab.ui.components.ClaseLabBottomNav
 import com.example.claselab.ui.components.ClaseLabTopBar
 import com.example.claselab.ui.screens.AgendaScreen
 import com.example.claselab.ui.screens.ClassDetailScreen
+import com.example.claselab.ui.screens.HomeScreen
 import com.example.claselab.ui.screens.ClassesListScreen
 import com.example.claselab.ui.screens.RecorderScreen
 import com.example.claselab.ui.screens.SettingsScreen
@@ -65,9 +67,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { }
+
             LaunchedEffect(Unit) {
                 if (!hasMicPermission) {
                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
 
@@ -96,7 +107,7 @@ fun ClaseLabApp(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit
 ) {
-    var currentScreen by remember { mutableStateOf("grabar") }
+    var currentScreen by remember { mutableStateOf("inicio") }
     val selectedClaseId by viewModel.selectedClaseId.collectAsState()
 
     LaunchedEffect(selectedClaseId) {
@@ -137,6 +148,13 @@ fun ClaseLabApp(
                 .padding(innerPadding)
         ) {
             when (currentScreen) {
+                "inicio" -> HomeScreen(
+                    viewModel = viewModel,
+                    onNavigateToAgenda = { currentScreen = "agenda" },
+                    onNavigateToClasses = { currentScreen = "clases" },
+                    onNavigateToRecord = { currentScreen = "grabar" },
+                    onNavigateToDetail = { currentScreen = "detalle" }
+                )
                 "grabar" -> RecorderScreen(
                     viewModel = viewModel,
                     onNavigateToSettings = { currentScreen = "ajustes" }
