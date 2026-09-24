@@ -16,6 +16,7 @@ import com.example.claselab.data.model.NotaPropiaModel
 import com.example.claselab.data.model.QuizIntentoModel
 import com.example.claselab.data.repository.ClaseRepository
 import com.example.claselab.data.repository.DraftRecording
+import com.example.claselab.notifications.AgendaNotifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -240,16 +241,29 @@ class ClaseLabViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun addNota(clase: ClaseEntity, texto: String, posicionMs: Long = 0L) {
-        if (texto.isBlank()) return
+    fun addNota(clase: ClaseEntity, texto: String, posicionMs: Long = 0L, adjuntos: List<String> = emptyList()) {
+        if (texto.isBlank() && adjuntos.isEmpty()) return
         viewModelScope.launch {
             val nota = NotaPropiaModel(
                 id = "n${System.currentTimeMillis()}",
                 texto = texto.trim(),
-                t = posicionMs.coerceAtLeast(0L)
+                t = posicionMs.coerceAtLeast(0L),
+                adjuntos = adjuntos
             )
             repository.saveClase(clase.copy(notasPropias = clase.notasPropias + nota))
             _toastEvent.emit("Nota guardada ✓")
+        }
+    }
+
+    fun updateNota(clase: ClaseEntity, notaId: String, texto: String) {
+        if (texto.isBlank()) return
+        viewModelScope.launch {
+            repository.saveClase(
+                clase.copy(notasPropias = clase.notasPropias.map {
+                    if (it.id == notaId) it.copy(texto = texto.trim()) else it
+                })
+            )
+            _toastEvent.emit("Nota actualizada")
         }
     }
 
@@ -271,16 +285,28 @@ class ClaseLabViewModel(application: Application) : AndroidViewModel(application
                 notas = notas.trim()
             )
             repository.saveEvento(evento)
+            AgendaNotifier.schedule(getApplication(), evento)
             _toastEvent.emit("Evento guardado ✓")
         }
     }
 
     fun toggleEvento(evento: EventoEntity) {
-        viewModelScope.launch { repository.saveEvento(evento.copy(completado = !evento.completado)) }
+        viewModelScope.launch {
+            val actualizado = evento.copy(completado = !evento.completado)
+            repository.saveEvento(actualizado)
+            if (actualizado.completado) {
+                AgendaNotifier.cancel(getApplication(), evento.id)
+            } else {
+                AgendaNotifier.schedule(getApplication(), actualizado)
+            }
+        }
     }
 
     fun deleteEvento(evento: EventoEntity) {
-        viewModelScope.launch { repository.deleteEvento(evento.id) }
+        viewModelScope.launch {
+            repository.deleteEvento(evento.id)
+            AgendaNotifier.cancel(getApplication(), evento.id)
+        }
     }
 
     fun programarRepaso(clase: ClaseEntity, dias: Int = 1) {
