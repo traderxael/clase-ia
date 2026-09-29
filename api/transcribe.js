@@ -18,7 +18,8 @@ export default async function handler(req, res) {
     const key = process.env.GROQ_API_KEY || req.headers['x-groq-key'];
     if (!key) return res.status(500).json({ error: 'Falta GROQ_API_KEY. Configúrala en Ajustes o en Vercel.' });
 
-    const ext = String(req.headers['x-audio-ext'] || 'webm').replace(/[^a-z0-9]/gi, '') || 'webm';
+    const requestedExt = String(req.headers['x-audio-ext'] || 'webm').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const ext = ['webm', 'mp4', 'm4a', 'mp3', 'wav', 'ogg'].includes(requestedExt) ? requestedExt : 'webm';
     const form = new FormData();
     form.append('file', new Blob([audio]), `clase.${ext}`);
     form.append('model', 'whisper-large-v3-turbo');

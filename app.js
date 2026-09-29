@@ -886,6 +886,12 @@ async function transcribirClase() {
   if (!rec) return;
   if (!rec.segmentos.length) { toast('No hay audio para transcribir.', 'error'); return; }
   if (!getKey()) { toast('Configura tu clave de Groq en Ajustes 🔑', 'error'); showView('ajustes'); return; }
+  // Cada ejecución procesa todos los segmentos desde cero. Si un intento previo
+  // falló a mitad de camino, limpiar el texto evita duplicarlo al reintentar.
+  rec.transcripcion = '';
+  rec.idioma = '';
+  rec.estado = 'transcribiendo';
+  await dbPut(rec);
   ocupadoIA = true;
   $('#btn-transcribir').disabled = true;
   $('#btn-estudio').disabled = true;

@@ -1,38 +1,62 @@
-# ClaseLab — Estudia con IA (Android)
+# Clase IA
 
-ClaseLab es una aplicación nativa para Android desarrollada en **Kotlin** y **Jetpack Compose** que transforma la manera en que los estudiantes graban, repasan y dominan los contenidos de sus clases universitarias o escolares.
+Clase IA es un proyecto de estudio asistido por inteligencia artificial con dos superficies:
 
-## Características principales
+- **PWA web offline-first** en la raíz: graba o importa audio, lo transcribe con Whisper vía Groq y genera resúmenes, notas, quiz y flashcards.
+- **Aplicación Android nativa** en `app/`: Kotlin + Jetpack Compose, con almacenamiento local y funcionalidades académicas adicionales.
 
-- 🎙️ **Grabación de audio en vivo**:
-  - Grabación continua con selector de calidad (32 kbps hasta 96 kbps).
-  - Medidor de amplitud sonora en tiempo real.
-  - Pausa y reanudación en cualquier momento.
-  - Marcadores de momentos clave durante la clase (🔖) con salto directo en reproducción.
-  - Rescate y continuidad automática de grabaciones interrumpidas (borradores).
-  - Importación directa de archivos de audio existentes (`.m4a`, `.mp3`, `.wav`).
+## PWA web
 
-- 🤖 **Integración con Inteligencia Artificial**:
-  - **Transcripción de audio completa**: Convierte el audio de la clase en texto de alta precisión utilizando IA (Gemini multimodal o Whisper de Groq).
-  - **Generación de material de estudio pedagógico**:
-    - **Resumen ejecutivo**: Párrafo explicativo de alta calidad.
-    - **Puntos clave**: Ideas esenciales numeradas.
-    - **Conceptos clave**: Términos técnicos con definiciones concisas.
-    - **Apuntes en Markdown**: Notas enriquecidas con títulos temáticos, viñetas y sección de preparación de examen.
-    - **Quiz interactivo**: Preguntas de opción múltiple y verdadero/falso con retroalimentación inmediata, explicaciones y guardado de mejores puntuaciones.
-    - **Flashcards interactivas**: Tarjetas con animación 3D de volteo y seguimiento de dominio.
-    - **Preguntas probables de examen**: Preguntas con respuestas modelo expandibles.
-    - **Errores comunes**: Advertencias de fallos típicos en exámenes.
+### Ejecutar localmente
 
-- 📚 **Gestión y organización de clases**:
-  - Búsqueda en tiempo real por título, materia o contenido de transcripción.
-  - Filtros rápidos por favoritas y materias dinámicas.
-  - Reproductor integrado con control de velocidad (1x, 1.25x, 1.5x, 2x) y búsqueda por marcas de tiempo.
-  - Búsqueda interna en la transcripción con conteo de coincidencias y resaltado.
-  - Exportación y copiado rápido de textos, resúmenes y notas.
+Requisitos: Node.js 22 y una clave de Vercel/Groq según el flujo que quieras probar.
 
-- 💾 **Persistencia y respaldo**:
-  - Base de datos local robusta con **Room**.
-  - Exportación e importación de copias de seguridad en formato JSON.
-  - Monitor de almacenamiento en disco para audios grabados.
-  - Soporte de temas Claro y Oscuro adaptativo.
+```bash
+npm install
+npm run dev
+```
+
+La aplicación guarda las clases y audios en IndexedDB del navegador. Para transcribir o generar material de estudio necesita una clave de Groq:
+
+- En desarrollo: configura `GROQ_API_KEY` en el entorno de Vercel, o
+- En la interfaz: abre **Ajustes → Clave de Groq** para usar una clave local del dispositivo.
+
+### Validación
+
+```bash
+npm test
+```
+
+El chequeo valida la sintaxis de `app.js` y de las funciones serverless en `api/`. El workflow `Web CI` lo ejecuta automáticamente en cada push y pull request.
+
+## API serverless
+
+- `POST /api/transcribe`: recibe los bytes del audio y devuelve texto e idioma.
+- `POST /api/estudiar`: recibe una transcripción y devuelve material de estudio estructurado.
+
+En producción, configura `GROQ_API_KEY` como variable de entorno de Vercel. La clave enviada desde el cliente se mantiene como alternativa para el modo personal/local, pero no se almacena en el servidor.
+
+## Android
+
+El módulo Android está en `app/`. La compilación de CI usa JDK 21, Android API 36 y crea un APK debug como artefacto.
+
+```bash
+gradle assembleDebug
+```
+
+En CI, `GEMINI_API_KEY` se inyecta desde el secreto de GitHub. No subas `.env`, claves privadas, keystores ni APKs al repositorio.
+
+## Estructura
+
+```text
+api/                    Funciones serverless de Vercel
+app/                    Aplicación Android nativa
+app.js                  Lógica de la PWA
+index.html / styles.css Interfaz web
+sw.js                   Service worker offline
+.github/workflows/      CI web y Android
+```
+
+## Licencia
+
+MIT

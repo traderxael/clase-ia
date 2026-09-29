@@ -5,7 +5,9 @@
   "scripts": {
     "login": "vercel login",
     "dev": "vercel dev",
-    "deploy": "vercel deploy --prod --yes"
+    "deploy": "vercel deploy --prod --yes",
+    "check:js": "node --check app.js && node --check api/transcribe.js && node --check api/estudiar.js",
+    "test": "npm run check:js"
   },
   "keywords": ["clases", "estudio", "transcripcion", "whisper", "quiz", "flashcards", "pwa"],
   "license": "MIT",
