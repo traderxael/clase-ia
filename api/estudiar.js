@@ -60,6 +60,7 @@ function parseJsonRobusto(raw) {
 }
 
 function normalizarEstudio(e) {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
   e.quiz = (Array.isArray(e.quiz) ? e.quiz : []).filter((q) => q && q.pregunta && Array.isArray(q.opciones) && q.opciones.length >= 2).map((q) => {
     if (q.tipo !== 'vf' && q.tipo !== 'opciones') q.tipo = q.opciones.length === 2 ? 'vf' : 'opciones';
     let c = parseInt(q.correcta, 10);
@@ -123,7 +124,9 @@ export default async function handler(req, res) {
     }
     if (!estudio) return res.status(502).json({ error: 'La IA devolvió una respuesta no válida' });
 
-    return res.status(200).json(normalizarEstudio(estudio));
+    const normalizado = normalizarEstudio(estudio);
+    if (!normalizado) return res.status(502).json({ error: 'La IA devolvió una estructura no válida' });
+    return res.status(200).json(normalizado);
   } catch (e) {
     const status = e && e.status === 401 ? 401 : 500;
     return res.status(status).json({ error: String(e.message || e) });
