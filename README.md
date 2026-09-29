@@ -21,6 +21,12 @@ La aplicación guarda las clases y audios en IndexedDB del navegador. Para trans
 - En desarrollo/web: usa `.env.web.example` como referencia y configura `GROQ_API_KEY` en Vercel, o
 - En la interfaz: abre **Ajustes → Clave de Groq** para usar una clave local del dispositivo.
 
+### Guía por materias y horario
+
+La PWA incluye ahora **Guía**, **Horario** y **Escuchar**. Las materias iniciales son Matemática, Lenguaje, Inglés, Ciencias Naturales, Estudios Sociales y Conv-Inser. Cada grabación puede asignarse a una materia desde el grabador o desde el detalle de la clase; la guía, los conceptos y el audio se filtran por esa materia para evitar mezclar contenidos.
+
+El horario inicial corresponde a 2° Nivel Medio “L”, 2026, jornada noche, según la imagen entregada. Las horas se muestran como “Por confirmar” cuando no son legibles y pueden editarse directamente. En **Guía → Exportar** se genera un ZIP UTF-8 con `plan-estudios.md`, `materias.json`, `horario.json`, `clases.json`, `manifest.json` y `README-para-otra-IA.md`, listo para subir a Google Drive. No incluye claves API ni copia los audios pesados; el paquete sí indica cuántos segmentos de audio existen.
+
 ### Validación
 
 ```bash
@@ -52,7 +58,10 @@ En CI, `GEMINI_API_KEY` se inyecta desde el secreto de GitHub. No subas `.env`, 
 api/                    Funciones serverless de Vercel
 app/                    Aplicación Android nativa
 app.js                  Lógica de la PWA
+study-plan.js           Guía por materias, horario, escucha y exportación
+study-plan.css          Estilos móviles del planificador
 index.html / styles.css Interfaz web
+manus-routes.json       Manifiesto de rutas de Web Dev
 sw.js                   Service worker offline
 .github/workflows/      CI web y Android
 ```

@@ -15,6 +15,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="study-plan.css" />
   <script>
     (function () {
       try {
@@ -42,7 +43,7 @@
   <main id="app">
 
     <!-- ══════════ GRABAR ══════════ -->
-    <section id="view-grabar" class="view active">
+    <section id="view-grabar" class="view">
       <div class="card onboarding" id="onboarding" hidden>
         <div class="onboarding-top">
           <span class="onboarding-emoji">👋</span>
@@ -70,6 +71,18 @@
       </div>
 
       <div class="card recorder-card">
+        <div class="record-subject-row">
+          <label for="rec-materia">Materia de esta clase</label>
+          <select id="rec-materia" aria-label="Materia de la clase">
+            <option value="">Elegir después</option>
+            <option value="matematica">📐 Matemática</option>
+            <option value="lenguaje">📖 Lenguaje</option>
+            <option value="ingles">🇬🇧 Inglés</option>
+            <option value="ciencias-naturales">🧪 Ciencias Naturales</option>
+            <option value="estudios-sociales">🌎 Estudios Sociales</option>
+            <option value="conv-inser">🤝 Conv-Inser</option>
+          </select>
+        </div>
         <button id="rec-btn" class="rec-btn" onclick="toggleGrabacion()" aria-label="Grabar">
           <span class="rec-inner" id="rec-inner">🎙️</span>
         </button>
@@ -216,6 +229,34 @@
       </div>
     </section>
 
+    <!-- ══════════ PLAN DE ESTUDIO ══════════ -->
+    <section id="view-plan" class="view active">
+      <div class="section-head"><h2>🧭 Mi plan</h2><p class="muted">Guías separadas por cada materia de tu horario.</p></div>
+      <div id="plan-content"></div>
+    </section>
+
+    <!-- ══════════ MATERIA ══════════ -->
+    <section id="view-materia" class="view"><div id="subject-content"></div></section>
+
+    <!-- ══════════ HORARIO ══════════ -->
+    <section id="view-horario" class="view">
+      <div class="section-head"><h2>🗓️ Horario</h2><p class="muted">2° Nivel Medio “L” · 2026 · noche</p></div>
+      <div id="schedule-content"></div>
+    </section>
+
+    <!-- ══════════ ESCUCHAR ══════════ -->
+    <section id="view-escuchar" class="view">
+      <div class="section-head"><h2>🎧 Escuchar</h2><p class="muted">Repasa Lenguaje e Inglés con tus audios y transcripciones.</p></div>
+      <div id="listen-content"></div>
+    </section>
+
+    <!-- ══════════ EXPORTAR ══════════ -->
+    <section id="view-exportar" class="view">
+      <div class="section-head"><h2>📦 Para Google Drive</h2><p class="muted">Descarga un paquete ordenado para otra IA, sin claves API.</p></div>
+      <div class="card export-hero"><div class="export-icon">🗂️</div><h3>Paquete de plan de estudios</h3><p class="muted">Incluye horario, materias, guías, transcripciones y un README para crear un plan más completo con imágenes e infografías.</p><button class="btn primary full" onclick="exportStudyPackage()">⬇️ Descargar ZIP para Drive</button></div>
+      <div class="card"><h3>Archivos incluidos</h3><div id="export-preview"><p class="muted">Genera el paquete para ver y descargar archivos individuales.</p></div></div>
+    </section>
+
     <!-- ══════════ AJUSTES ══════════ -->
     <section id="view-ajustes" class="view">
       <div class="section-head"><h2>⚙️ Ajustes</h2></div>
@@ -286,13 +327,17 @@
   </main>
 
   <nav class="bottom-nav">
-    <button class="nav-btn active" id="nav-grabar" onclick="showView('grabar')"><span>🎙️</span>Grabar</button>
+    <button class="nav-btn" id="nav-grabar" onclick="showView('grabar')"><span>🎙️</span>Grabar</button>
     <button class="nav-btn" id="nav-clases" onclick="showView('clases')"><span>📚</span>Clases</button>
+    <button class="nav-btn active" id="nav-plan" onclick="showView('plan')"><span>🧭</span>Guía</button>
+    <button class="nav-btn" id="nav-horario" onclick="showView('horario')"><span>🗓️</span>Horario</button>
+    <button class="nav-btn" id="nav-escuchar" onclick="showView('escuchar')"><span>🎧</span>Escuchar</button>
     <button class="nav-btn" id="nav-ajustes" onclick="showView('ajustes')"><span>⚙️</span>Ajustes</button>
   </nav>
 
   <div id="toast" role="status"></div>
 
   <script src="app.js"></script>
+  <script src="study-plan.js"></script>
 </body>
 </html>
