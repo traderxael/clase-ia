@@ -14,6 +14,9 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manus-routes.json')
 assert.match(source, /materiaId/);
 assert.match(source, /README-para-otra-IA\.md/);
 assert.match(source, /function validateStudyPackage/);
+assert.match(source, /Orden de lectura/);
+assert.match(source, /Por confirmar/);
+assert.match(source, /Formato de respuesta recomendado/);
 assert.deepEqual(
   manifest.routes.map((r) => r.path),
   ['/', '/#grabar', '/#clases', '/#plan', '/#horario', '/#escuchar', '/#exportar', '/#ajustes']
