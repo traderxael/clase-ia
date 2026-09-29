@@ -18,7 +18,7 @@ npm run dev
 
 La aplicación guarda las clases y audios en IndexedDB del navegador. Para transcribir o generar material de estudio necesita una clave de Groq:
 
-- En desarrollo: configura `GROQ_API_KEY` en el entorno de Vercel, o
+- En desarrollo/web: usa `.env.web.example` como referencia y configura `GROQ_API_KEY` en Vercel, o
 - En la interfaz: abre **Ajustes → Clave de Groq** para usar una clave local del dispositivo.
 
 ### Validación
@@ -34,7 +34,7 @@ El chequeo valida la sintaxis de `app.js` y de las funciones serverless en `api/
 - `POST /api/transcribe`: recibe los bytes del audio y devuelve texto e idioma.
 - `POST /api/estudiar`: recibe una transcripción y devuelve material de estudio estructurado.
 
-En producción, configura `GROQ_API_KEY` como variable de entorno de Vercel. La clave enviada desde el cliente se mantiene como alternativa para el modo personal/local, pero no se almacena en el servidor.
+En producción, configura `GROQ_API_KEY` como variable de entorno de Vercel. La clave enviada desde el cliente se mantiene como alternativa para el modo personal/local, pero no se almacena en el servidor. El archivo `.env.example` raíz queda reservado para `GEMINI_API_KEY` de Android; la referencia web está en `.env.web.example`.
 
 ## Android
 
