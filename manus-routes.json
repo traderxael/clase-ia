@@ -1,0 +1,12 @@
+{
+  "routes": [
+    { "path": "/", "title": "Clase IA" },
+    { "path": "/#grabar", "title": "Grabar clase" },
+    { "path": "/#clases", "title": "Mis clases" },
+    { "path": "/#plan", "title": "Guía por materias" },
+    { "path": "/#horario", "title": "Horario" },
+    { "path": "/#escuchar", "title": "Escuchar" },
+    { "path": "/#exportar", "title": "Exportar a Google Drive" },
+    { "path": "/#ajustes", "title": "Ajustes" }
+  ]
+}

@@ -26,7 +26,8 @@ function esc(s) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 function haptic(ms) {
   try { if (navigator.vibrate) navigator.vibrate(ms); } catch {}
@@ -157,7 +158,16 @@ function openDB() {
 function dbAll() {
   return new Promise((resolve, reject) => {
     const req = db.transaction('grabaciones', 'readonly').objectStore('grabaciones').getAll();
-    req.onsuccess = () => resolve((req.result || []).filter((r) => r.id !== '__draft__'));
+    req.onsuccess = () => resolve((req.result || []).filter((r) => r && r.id !== '__draft__' && /^[A-Za-z0-9_-]{1,100}$/.test(String(r.id))).map((r) => baseRec(Object.assign({}, r, {
+      segmentos: Array.isArray(r.segmentos) ? r.segmentos : [],
+      marcas: Array.isArray(r.marcas) ? r.marcas : [],
+      puntos_clave: Array.isArray(r.puntos_clave) ? r.puntos_clave : [],
+      conceptos: Array.isArray(r.conceptos) ? r.conceptos : [],
+      quiz: Array.isArray(r.quiz) ? r.quiz : [],
+      flashcards: Array.isArray(r.flashcards) ? r.flashcards : [],
+      preguntas_examen: Array.isArray(r.preguntas_examen) ? r.preguntas_examen : [],
+      errores_comunes: Array.isArray(r.errores_comunes) ? r.errores_comunes : []
+    }))));
     req.onerror = () => reject(req.error);
   });
 }
@@ -187,7 +197,8 @@ function baseRec(extra) {
     transcripcion: '', idioma: '',
     resumen: '', puntos_clave: [], conceptos: [], notas_md: '',
     quiz: [], flashcards: [], preguntas_examen: [], errores_comunes: [],
-    materia: '', favorito: false, marcas: [],
+    materia: '', materiaId: '', favorito: false, marcas: [],
+    escucha: { minutos: 0, ultimaPosicion: { segmento: 0, segundos: 0 }, vocabulario: '', pronunciacion: '', traduccion: '', repeticiones: 0 },
     dominio: { quizMejor: null, quizHistorial: [], tarjetasSabidas: [] }
   }, extra || {});
 }
@@ -450,6 +461,8 @@ async function finalizarGuardado() {
     return;
   }
   const ahora = new Date();
+  const materiaId = (document.querySelector('#rec-materia') && document.querySelector('#rec-materia').value) || '';
+  const materiaNombres = { matematica: 'Matemática', lenguaje: 'Lenguaje', ingles: 'Inglés', 'ciencias-naturales': 'Ciencias Naturales', 'estudios-sociales': 'Estudios Sociales', 'conv-inser': 'Conv-Inser' };
   const rec = baseRec({
     id: 'c' + Date.now(),
     titulo: 'Clase ' + ahora.toLocaleDateString('es', { day: 'numeric', month: 'short' }) + ' · ' + ahora.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }),
@@ -457,6 +470,8 @@ async function finalizarGuardado() {
     duracion: dur, mime: REC.mime, ext: REC.ext,
     segmentos,
     marcas: REC.marcas.slice(),
+    materiaId,
+    materia: materiaNombres[materiaId] || '',
     estado: 'grabada'
   });
   REC.segmentos = [];
@@ -614,6 +629,7 @@ async function guardarMateria(v) {
   const rec = await dbGet(currentRec.id);
   if (!rec) return;
   rec.materia = String(v || '').trim().slice(0, 40);
+  rec.materiaId = typeof window.getSubjectId === 'function' ? window.getSubjectId(rec.materia) : (rec.materiaId || '');
   await dbPut(rec);
   currentRec = rec;
   toast(rec.materia ? 'Materia: ' + rec.materia : 'Materia borrada', 'ok');
@@ -621,7 +637,7 @@ async function guardarMateria(v) {
 }
 
 /* ── Reproductor de audio ── */
-const player = { activo: false, idx: 0, audio: null, velocidad: 1, pendingSeek: null };
+const player = { activo: false, idx: 0, audio: null, velocidad: 1, pendingSeek: null, lastMeasure: 0, saveTimer: null };
 
 function toggleReproduccion() {
   const rec = currentRec;
@@ -629,9 +645,11 @@ function toggleReproduccion() {
   if (!player.audio) {
     player.idx = Math.min(player.idx, rec.segmentos.length - 1);
     player.activo = true;
+    player.lastMeasure = Date.now();
     iniciarSegmentoPlayer();
   } else if (player.audio.paused) {
     player.activo = true;
+    player.lastMeasure = Date.now();
     player.audio.playbackRate = player.velocidad;
     player.audio.play().catch(() => {});
   } else {
@@ -685,6 +703,7 @@ function terminarPlayer() {
   player.idx = 0;
   player.activo = false;
   player.pendingSeek = null;
+  player.lastMeasure = 0;
   updatePlayerUI();
   updatePlayerFill();
 }
@@ -707,6 +726,16 @@ function updatePlayerFill() {
   const total = rec.segmentos.length;
   let frac = player.idx / total;
   const a = player.audio;
+  if (currentRec && a && !a.paused) {
+    const now = Date.now();
+    const delta = player.lastMeasure ? Math.min(2000, Math.max(0, now - player.lastMeasure)) : 0;
+    currentRec.escucha = currentRec.escucha || { minutos: 0, ultimaPosicion: { segmento: 0, segundos: 0 } };
+    currentRec.escucha.minutos = Math.round((Number(currentRec.escucha.minutos || 0) + delta / 60000) * 100) / 100;
+    currentRec.escucha.ultimaPosicion = { segmento: player.idx, segundos: Math.round((a.currentTime || 0) * 10) / 10 };
+    player.lastMeasure = now;
+    clearTimeout(player.saveTimer);
+    player.saveTimer = setTimeout(() => { if (currentRec) dbPut(currentRec).catch(() => {}); }, 800);
+  }
   if (a && a.duration && isFinite(a.duration)) frac += (a.currentTime / a.duration) / total;
   const el = $('#player-fill');
   if (el) el.style.width = Math.min(100, frac * 100) + '%';
@@ -1284,7 +1313,7 @@ async function importarBackup(input) {
     if (datos.app !== 'claselab' || !Array.isArray(datos.clases)) throw new Error('Archivo no válido');
     let nuevas = 0;
     for (const c of datos.clases) {
-      if (!c || !c.id) continue;
+      if (!c || typeof c.id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(c.id)) continue;
       const existe = await dbGet(c.id);
       if (existe) continue;
       const rec = baseRec(Object.assign({}, c, { segmentos: [], estado: c.estado || 'grabada' }));

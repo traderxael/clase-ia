@@ -1,9 +1,12 @@
-const CACHE = 'claselab-v3';
+const CACHE = 'claselab-v4';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './study-plan.css',
   './app.js',
+  './study-plan.js',
+  './manus-routes.json',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
