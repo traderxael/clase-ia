@@ -151,7 +151,7 @@
 
       <div class="card player-card" id="player-card" hidden>
         <div class="player-row">
-          <button class="player-btn" id="btn-play" onclick="toggleReproduccion()" aria-label="Reproducir">▶️</button>
+          <button class="player-btn" id="btn-play" onclick="toggleReproduccion()" aria-label="Reproducir">▶️</button><button class="player-skip" onclick="saltarAudio(-15)" title="Retroceder 15 segundos">↶ 15</button><button class="player-skip" onclick="saltarAudio(15)" title="Avanzar 15 segundos">15 ↷</button>
           <div class="player-info">
             <div class="player-estado" id="player-estado"></div>
             <div class="player-bar"><div id="player-fill"></div></div>
@@ -240,13 +240,13 @@
 
     <!-- ══════════ HORARIO ══════════ -->
     <section id="view-horario" class="view">
-      <div class="section-head"><h2>🗓️ Horario</h2><p class="muted">2° Nivel Medio “L” · 2026 · noche</p></div>
+      <div class="section-head"><h2>🗓️ Horario</h2><p class="muted">4° medio · SEYA Calama · 2026 · noche</p></div>
       <div id="schedule-content"></div>
     </section>
 
     <!-- ══════════ ESCUCHAR ══════════ -->
     <section id="view-escuchar" class="view">
-      <div class="section-head"><h2>🎧 Escuchar</h2><p class="muted">Repasa Lenguaje e Inglés con tus audios y transcripciones.</p></div>
+      <div class="section-head"><h2>🎧 Escuchar</h2><p class="muted">Escucha cada clase organizada por tu horario y materia.</p></div>
       <div id="listen-content"></div>
     </section>
 

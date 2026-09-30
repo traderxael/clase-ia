@@ -25,7 +25,7 @@ La aplicación guarda las clases y audios en IndexedDB del navegador. Para trans
 
 La PWA incluye ahora **Guía**, **Horario** y **Escuchar**. Las materias iniciales son Matemática, Lenguaje, Inglés, Ciencias Naturales, Estudios Sociales y Conv-Inser. Cada grabación puede asignarse a una materia desde el grabador o desde el detalle de la clase; la guía, los conceptos y el audio se filtran por esa materia para evitar mezclar contenidos.
 
-El horario inicial corresponde a 2° Nivel Medio “L”, 2026, jornada noche, según la imagen entregada. Las horas se muestran como “Por confirmar” cuando no son legibles y pueden editarse directamente. En **Guía → Exportar** se genera un ZIP UTF-8 con `plan-estudios.md`, `materias.json`, `horario.json`, `clases.json`, `manifest.json` y `README-para-otra-IA.md`, listo para subir a Google Drive. No incluye claves API ni copia los audios pesados; el paquete sí indica cuántos segmentos de audio existen.
+El plan inicial está preparado para 4° medio del SEYA Calama, 2026, jornada noche. El horario usa los bloques visibles en la imagen compartida (5, 6, 8, 2, 9) y puede editarse directamente desde la vista Horario si el establecimiento modifica algún bloque. En **Guía → Exportar** se genera un ZIP UTF-8 con `plan-estudios.md`, `materias.json`, `horario.json`, `clases.json`, `manifest.json` y `README-para-otra-IA.md`, listo para subir a Google Drive. No incluye claves API ni copia los audios pesados; el paquete sí indica cuántos segmentos de audio existen.
 
 ### Validación
 
