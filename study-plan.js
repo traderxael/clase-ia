@@ -2,6 +2,7 @@
 
 /* Clase IA · Guía por materias, horario y paquete portable para Drive */
 const STUDY_KEY = 'claselab_study_plan_v1';
+const COURSE_INFO = { nombre: '4° medio', establecimiento: 'SEYA Calama', anio: '2026', jornada: 'noche' };
 const SUBJECT_SEED = [
   { id: 'matematica', nombre: 'Matemática', emoji: '📐', color: '#38bdf8', profesor: 'Carlos' },
   { id: 'lenguaje', nombre: 'Lenguaje', emoji: '📖', color: '#f472b6', profesor: 'Nelson' },
@@ -11,15 +12,22 @@ const SUBJECT_SEED = [
   { id: 'conv-inser', nombre: 'Conv-Inser', emoji: '🤝', color: '#fb923c', profesor: 'Carlos' }
 ];
 const SCHEDULE_SEED = [
-  ['Lunes', 'Matemática', 'Carlos', 2], ['Lunes', 'Ciencias Naturales', 'Danny', 2], ['Lunes', 'Conv-Inser', 'Carlos', 1],
-  ['Martes', 'Lenguaje', 'Nelson', 2], ['Martes', 'Inglés', 'Mónica', 2],
-  ['Miércoles', 'Matemática', 'Carlos', 2], ['Miércoles', 'Estudios Sociales', 'Ricardo', 2],
-  ['Jueves', 'Inglés', 'Mónica', 2], ['Jueves', 'Ciencias Naturales', 'Danny', 2], ['Jueves', 'Lenguaje', 'Nelson', 2],
-  ['Viernes', 'Conv-Inser', 'Carlos', 2], ['Viernes', 'Estudios Sociales', 'Ricardo', 2]
-].map(([dia, materia, profesor, bloques]) => ({
+  ['Lunes', 'Matemática', 'Carlos', ['Bloque 5', 'Bloque 5']],
+  ['Lunes', 'Ciencias Naturales', 'Danny', ['Bloque 8', 'Bloque 8']],
+  ['Lunes', 'Conv-Inser', 'Carlos', ['Bloque 2', 'Bloque 2']],
+  ['Martes', 'Lenguaje', 'Nelson', ['Bloque 6', 'Bloque 6']],
+  ['Martes', 'Inglés', 'Mónica', ['Bloque 4']],
+  ['Miércoles', 'Matemática', 'Carlos', ['Bloque 5', 'Bloque 5']],
+  ['Miércoles', 'Estudios Sociales', 'Ricardo', ['Bloque 9', 'Bloque 9']],
+  ['Jueves', 'Inglés', 'Mónica', ['Bloque 4', 'Bloque 4']],
+  ['Jueves', 'Ciencias Naturales', 'Danny', ['Bloque 8', 'Bloque 8']],
+  ['Jueves', 'Lenguaje', 'Nelson', ['Bloque 6', 'Bloque 6']],
+  ['Viernes', 'Conv-Inser', 'Carlos', ['Bloque 2', 'Bloque 2']],
+  ['Viernes', 'Estudios Sociales', 'Ricardo', ['Bloque 9', 'Bloque 9']]
+].map(([dia, materia, profesor, horas]) => ({
   id: 'horario-' + slugNombre(dia + '-' + materia), dia, materia, profesor,
-  bloques: Array.from({ length: bloques }, (_, i) => ({ numero: i + 1, hora: 'Por confirmar' })),
-  observaciones: 'Horario inicial leído desde la imagen; confirma la hora exacta.'
+  bloques: horas.map((hora, i) => ({ numero: i + 1, hora })),
+  observaciones: 'Bloques transcritos desde la imagen compartida. Edita aquí si cambia el horario.'
 }));
 
 function studyLoad() {
@@ -28,8 +36,10 @@ function studyLoad() {
 function studySave(data) { localStorage.setItem(STUDY_KEY, JSON.stringify(data)); }
 function studyState() {
   const data = studyLoad();
+  const cursoAnterior = data.curso && data.curso.nombre;
+  data.curso = Object.assign({}, COURSE_INFO, data.curso || {});
   if (!Array.isArray(data.materias) || !data.materias.length) data.materias = SUBJECT_SEED.map((s) => ({ ...s }));
-  if (!Array.isArray(data.horario) || !data.horario.length) data.horario = SCHEDULE_SEED.map((s) => ({ ...s, bloques: s.bloques.map((b) => ({ ...b })) }));
+  if (!Array.isArray(data.horario) || !data.horario.length || ((cursoAnterior && cursoAnterior !== COURSE_INFO.nombre) || (!cursoAnterior && Array.isArray(data.horario) && data.horario.some((h) => (h.bloques || []).some((b) => b.hora === 'Por confirmar'))))) data.horario = SCHEDULE_SEED.map((s) => ({ ...s, bloques: s.bloques.map((b) => ({ ...b })) }));
   data.materias = data.materias.filter((s) => s && typeof s.id === 'string' && typeof s.nombre === 'string').map((s) => Object.assign({ emoji: '📚', color: '#818cf8', profesor: 'Por confirmar' }, s));
   data.horario = data.horario.filter((h) => h && typeof h.id === 'string').map((h) => Object.assign({ dia: 'Por confirmar', materia: '', profesor: '', observaciones: '' }, h, { bloques: Array.isArray(h.bloques) && h.bloques.length ? h.bloques.map((b) => Object.assign({ hora: 'Por confirmar' }, b || {})) : [{ numero: 1, hora: 'Por confirmar' }] }));
   if (!data.guia || typeof data.guia !== 'object') data.guia = {};
@@ -158,11 +168,11 @@ async function moveGuideTopic(id, index, direction) {
   if (target < 0 || target >= guide.temas.length) return; [guide.temas[index], guide.temas[target]] = [guide.temas[target], guide.temas[index]]; state.guia[id] = guide; studySave(state); openSubject(id);
 }
 
-function scheduleIncomplete(state) { return state.horario.filter((h) => !h.materia || !h.profesor || !h.bloques || h.bloques.some((b) => !b.hora || b.hora === 'Por confirmar')); }
+function scheduleIncomplete(state) { return state.horario.filter((h) => !h.materia || !h.profesor || !h.bloques || h.bloques.some((b) => !b.hora)); }
 function renderHorario() {
   const host = document.querySelector('#schedule-content'); if (!host) return;
   const state = studyState(); const incomplete = scheduleIncomplete(state).length;
-  host.innerHTML = `<div class="plan-hero schedule-hero"><div><span class="eyebrow">2° NIVEL MEDIO “L” · 2026</span><h2>Horario de clases</h2><p>Jornada noche · horas editables por confirmar.</p></div><span class="plan-hero-icon">🗓️</span></div>${incomplete ? `<div class="card warning-card">⚠️ ${incomplete} bloque(s) tienen horas por confirmar. No se inventarán horarios al exportar.</div>` : '<div class="card ok-card">✓ Horario completo</div>'}${['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'].map((day) => `<div class="card schedule-day"><div class="section-line"><h3>${day}</h3><span class="muted">${state.horario.filter((h) => h.dia === day).reduce((n, h) => n + (h.bloques || []).length, 0)} bloques</span></div>${state.horario.filter((h) => h.dia === day).map((h) => `<div class="schedule-row"><span class="schedule-dot" style="background:${studyEsc((subjectById(subjectId(h.materia)) || {}).color || '#818cf8')}"></span><div class="schedule-main"><label class="guide-field-label">Materia<input value="${studyEsc(h.materia)}" onchange="saveScheduleField('${studyEsc(h.id)}','materia',this.value)" /></label><label class="guide-field-label">Profesor/a<input value="${studyEsc(h.profesor)}" onchange="saveScheduleField('${studyEsc(h.id)}','profesor',this.value)" /></label><small>${(h.bloques || []).map((b, i) => `<label class="inline-time"><span>Bloque ${i + 1}</span><input value="${studyEsc(b.hora || 'Por confirmar')}" onchange="saveScheduleTime('${studyEsc(h.id)}',${i},this.value)" aria-label="Hora ${studyEsc(h.materia)}" /></label>`).join(' ')}</small><label class="guide-field-label">Observaciones<textarea rows="2" onchange="saveScheduleField('${studyEsc(h.id)}','observaciones',this.value)">${studyEsc(h.observaciones || '')}</textarea></label></div></div>`).join('')}</div>`).join('')}`;
+  host.innerHTML = `<div class="plan-hero schedule-hero"><div><span class="eyebrow">${studyEsc(state.curso.nombre.toUpperCase())} · ${studyEsc(state.curso.establecimiento.toUpperCase())}</span><h2>Horario de clases</h2><p>Jornada ${studyEsc(state.curso.jornada)} · bloques editables según tu curso.</p></div><span class="plan-hero-icon">🗓️</span></div>${incomplete ? `<div class="card warning-card">⚠️ ${incomplete} bloque(s) tienen horas por confirmar. No se inventarán horarios al exportar.</div>` : '<div class="card ok-card">✓ Horario completo</div>'}${['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'].map((day) => `<div class="card schedule-day"><div class="section-line"><h3>${day}</h3><span class="muted">${state.horario.filter((h) => h.dia === day).reduce((n, h) => n + (h.bloques || []).length, 0)} bloques</span></div>${state.horario.filter((h) => h.dia === day).map((h) => `<div class="schedule-row"><span class="schedule-dot" style="background:${studyEsc((subjectById(subjectId(h.materia)) || {}).color || '#818cf8')}"></span><div class="schedule-main"><label class="guide-field-label">Materia<input value="${studyEsc(h.materia)}" onchange="saveScheduleField('${studyEsc(h.id)}','materia',this.value)" /></label><label class="guide-field-label">Profesor/a<input value="${studyEsc(h.profesor)}" onchange="saveScheduleField('${studyEsc(h.id)}','profesor',this.value)" /></label><small>${(h.bloques || []).map((b, i) => `<label class="inline-time"><span>Bloque ${i + 1}</span><input value="${studyEsc(b.hora || 'Por confirmar')}" onchange="saveScheduleTime('${studyEsc(h.id)}',${i},this.value)" aria-label="Hora ${studyEsc(h.materia)}" /></label>`).join(' ')}</small><label class="guide-field-label">Observaciones<textarea rows="2" onchange="saveScheduleField('${studyEsc(h.id)}','observaciones',this.value)">${studyEsc(h.observaciones || '')}</textarea></label></div></div>`).join('')}</div>`).join('')}`;
 }
 function saveScheduleTime(id, idx, value) {
   const state = studyState(); const row = state.horario.find((h) => h.id === id); if (!row || !row.bloques[idx]) return;
@@ -172,10 +182,18 @@ function saveScheduleField(id, field, value) { const state = studyState(); const
 
 async function renderEscuchar() {
   const host = document.querySelector('#listen-content'); if (!host) return;
-  const { state, rows } = await ensureSubjectLinks(); const withAudio = rows.filter((r) => Array.isArray(r.segmentos) && r.segmentos.length);
+  const { state, rows } = await ensureSubjectLinks();
+  const withAudio = rows.filter((r) => Array.isArray(r.segmentos) && r.segmentos.length);
   const totalMinutes = withAudio.reduce((n, r) => n + Number((r.escucha && r.escucha.minutos) || 0), 0);
-  host.innerHTML = `<div class="plan-hero listen-hero"><div><span class="eyebrow">MODO ESCUCHAR</span><h2>Repasa con audio</h2><p>Filtra Lenguaje o Inglés para practicar comprensión y pronunciación.</p></div><span class="plan-hero-icon">🎧</span></div><div class="card listen-stats"><b>${Math.round(totalMinutes * 10) / 10} min</b><span class="muted">escuchados · ${withAudio.length} audio(s)</span><button class="btn mini ghost" onclick="showView('horario')">Ver próxima clase</button></div><div class="chips-filtro listen-filters"><button class="chip-filtro on" onclick="filterListen('')">Todas</button>${state.materias.map((s) => `<button class="chip-filtro" onclick="filterListen('${studyEsc(s.id)}')">${studyEsc(s.emoji)} ${studyEsc(s.nombre)}</button>`).join('')}</div><div id="listen-list" class="listen-list">${listenRows(withAudio, '')}</div>`;
+  const scheduled = state.horario.map((h) => {
+    const sid = subjectId(h.materia);
+    const matching = withAudio.filter((r) => (r.materiaId || subjectId(r.materia)) === sid);
+    return { h, sid, matching };
+  });
+  host.innerHTML = `<div class="plan-hero listen-hero"><div><span class="eyebrow">MODO ESCUCHAR · ${studyEsc(state.curso.nombre.toUpperCase())}</span><h2>Repasa desde tu horario</h2><p>Encuentra cada clase por día y continúa el audio desde donde quedaste.</p></div><span class="plan-hero-icon">🎧</span></div><div class="card listen-stats"><b>${Math.round(totalMinutes * 10) / 10} min</b><span class="muted">escuchados · ${withAudio.length} audio(s)</span><button class="btn mini ghost" onclick="showView('horario')">Ver horario</button></div><div class="chips-filtro listen-filters"><button class="chip-filtro on" onclick="filterListen('')">Todas</button>${state.materias.map((s) => `<button class="chip-filtro" onclick="filterListen('${studyEsc(s.id)}')">${studyEsc(s.emoji)} ${studyEsc(s.nombre)}</button>`).join('')}</div><div id="listen-list" class="listen-list">${listenRows(withAudio, '')}</div><div class="listen-schedule"><div class="section-line plan-section-title"><h3>🗓️ Clases según tu horario</h3><button class="btn mini ghost" onclick="showView('grabar')">＋ Grabar</button></div>${['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'].map((day) => `<div class="card listen-day"><div class="section-line"><h3>${day}</h3><span class="muted">${scheduled.filter((x) => x.h.dia === day).reduce((n, x) => n + x.h.bloques.length, 0)} bloques</span></div>${scheduled.filter((x) => x.h.dia === day).map(({ h, matching }) => `<div class="scheduled-listen-row"><div><b>${studyEsc(h.materia)}</b><small>${studyEsc(h.profesor)} · ${h.bloques.map((b) => studyEsc(b.hora)).join(' · ')}</small></div><div class="scheduled-actions">${matching.length ? matching.slice(0, 2).map((r) => `<button class="btn mini ghost" onclick="abrirClase('${studyEsc(r.id)}')">▶ ${studyEsc(r.titulo)}</button>`).join('') : `<button class="btn mini ghost" onclick="prepararGrabacion('${studyEsc(h.materia)}')">🎙️ Grabar</button>`}</div></div>`).join('')}</div>`).join('')}</div>`;
 }
+function prepararGrabacion(materia) { showView('grabar'); const select = document.querySelector('#rec-materia'); if (select) select.value = subjectId(materia) || ''; }
+
 function listenRows(rows, filter) {
   const list = rows.filter((r) => !filter || (r.materiaId || subjectId(r.materia)) === filter);
   if (!list.length) return '<div class="card empty-guide"><p class="muted">No hay audios para este filtro. Graba o importa una clase y asígnale materia.</p></div>';
@@ -187,7 +205,7 @@ async function editarEscucha(id) { const rec = await dbGet(id); if (!rec) return
 function buildStudyPackage(rows, state) {
   const subjects = state.materias.map((s) => { const rs = recordsForSubject(rows, s); const guide = guideForSubject(state, s, rs); return { ...s, progreso: progresoGuia(guide), guia: guide, clases: rs.map((r) => r.id) }; });
   const classes = rows.map((r) => ({ id: r.id, titulo: r.titulo, fecha: r.fecha, duracion: r.duracion, estado: r.estado, materia: r.materia || '', materiaId: r.materiaId || subjectId(r.materia), idioma: r.idioma || '', transcripcion: r.transcripcion || '', resumen: r.resumen || '', puntos_clave: r.puntos_clave || [], conceptos: r.conceptos || [], notas_md: r.notas_md || '', quiz: r.quiz || [], flashcards: r.flashcards || [], preguntas_examen: r.preguntas_examen || [], errores_comunes: r.errores_comunes || [], marcas: r.marcas || [], escucha: r.escucha || { minutos: 0, ultimaPosicion: { segmento: 0, segundos: 0 } }, audio: { segmentos: (r.segmentos || []).length, incluido: false } }));
-  const lines = ['# Plan de estudios · Clase IA', '', `Generado: ${new Date().toLocaleString('es-CL')}`, 'Curso: 2° Nivel Medio “L” · 2026 · Jornada noche', '', '## Cómo usar este paquete', '', 'Este paquete organiza el material por asignatura. Una IA puede usar `materias.json`, `clases.json` y `horario.json` para construir un plan semanal, imágenes educativas, infografías y presentaciones de hasta 12 diapositivas por materia.', '', '## Horario', ''];
+  const lines = ['# Plan de estudios · ClaseLab', '', `Generado: ${new Date().toLocaleString('es-CL')}`, `Curso: ${state.curso.nombre} · ${state.curso.establecimiento} · ${state.curso.anio} · Jornada ${state.curso.jornada}`, '', '## Cómo usar este paquete', '', 'Este paquete organiza el material por asignatura. Una IA puede usar `materias.json`, `clases.json` y `horario.json` para construir un plan semanal, imágenes educativas, infografías y presentaciones de hasta 12 diapositivas por materia.', '', '## Horario', ''];
   state.horario.slice().sort((a, b) => dayOrder(a.dia) - dayOrder(b.dia)).forEach((h) => lines.push(`- **${h.dia}** · ${h.materia} · ${h.profesor} · ${h.bloques.map((b) => b.hora).join(', ')}`));
   subjects.forEach((s) => { lines.push('', `## ${s.emoji} ${s.nombre}`, '', `- Profesor/a: ${s.profesor}`, `- Progreso estimado: ${s.progreso}%`, `- Objetivo: ${s.guia.objetivo}`, '', '### Temas'); (s.guia.temas || []).forEach((t) => lines.push(`- [${t.estado}] ${t.titulo}${t.detalle ? ` — ${t.detalle}` : ''}`)); });
   const aiReadme = ['# Instrucciones para otra IA · Paquete Clase IA', '', '> Usa este paquete como contexto verificable para construir un plan de estudios personalizado. Responde en español, salvo que se solicite otro idioma.', '', '## 1. Orden de lectura', '', '1. Lee `manifest.json` para confirmar los archivos disponibles y las restricciones del paquete.', '2. Lee `materias.json` para conocer las asignaturas, profesores, progreso, objetivos y temas.', '3. Lee `horario.json` para distribuir el estudio en la semana.', '4. Lee `clases.json` para usar transcripciones, resúmenes, conceptos, preguntas, quiz y flashcards asociados a cada materia.', '5. Usa `plan-estudios.md` como resumen humano; si existe una diferencia, prioriza los JSON estructurados.', '', '## 2. Cómo relacionar la información', '', '- Une una clase con una asignatura usando `clases[].materiaId` y `materias[].id`.', '- Usa `clases[].id` para relacionar las clases listadas dentro de `materias[].clases`.', '- No agrupes solo por el texto `materia`: `materiaId` es la referencia principal.', '- `estado` puede ser `grabada`, `transcrita`, `transcribiendo` o `estudio`.', '- En cada tema, `estado` indica `pendiente`, `en progreso`, `repasado` o `dominado`; `dificultad` y `prioridad` ayudan a ordenar el plan.', '', '## 3. Reglas de precisión', '', '- `Por confirmar` significa que el horario no era legible o aún no fue completado. No lo conviertas en una hora inventada.', '- Si falta una transcripción, resumen o concepto, indícalo como dato faltante; no lo rellenes como si fuera un hecho.', '- `audio.incluido` es `false` porque los audios permanecen en el dispositivo. Si `audio.segmentos` es mayor que cero, existe audio local asociado, pero no está dentro de este ZIP.', '- No esperes claves API, contraseñas, datos de cuenta ni archivos de audio en este paquete.', '- Distingue siempre entre contenido extraído de una clase y recomendaciones nuevas creadas por ti.', '', '## 4. Resultado esperado', '', 'Crea un plan semanal y mensual que respete el horario y priorice temas pendientes o difíciles. Para cada materia incluye objetivo, contenidos, actividades prácticas, tiempo estimado, repaso y una forma de comprobar el aprendizaje. Sugiere recursos visuales e imágenes educativas sin inventar datos históricos o científicos.', '', 'Para **Inglés**, añade vocabulario, pronunciación, traducción, ejercicios de repetición y comprensión auditiva cuando haya información disponible. Para **Lenguaje**, añade comprensión lectora/auditiva, ideas principales, vocabulario y preguntas de análisis.', '', 'Si se solicita una presentación, prepara como máximo 12 diapositivas por materia e incluye título, objetivo, explicación progresiva, ejemplos, actividad y cierre. Si se solicitan imágenes, describe primero el propósito, texto visible, estilo y relación con el tema.', '', '## 5. Formato de respuesta recomendado', '', 'Entrega: (1) diagnóstico breve, (2) prioridades por materia, (3) calendario semanal, (4) plan mensual, (5) actividades y evaluación, (6) propuestas de imágenes o presentación y (7) datos faltantes que el estudiante debe confirmar.', ''].join('\n');

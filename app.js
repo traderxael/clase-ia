@@ -608,6 +608,8 @@ async function renderDetalle() {
   if (!rec) { showView('clases'); return; }
   currentRec = rec;
   terminarPlayer();
+  const resume = rec.escucha && rec.escucha.ultimaPosicion;
+  if (resume && Number.isFinite(Number(resume.segmento))) { player.idx = Math.max(0, Math.min(Number(resume.segmento), rec.segmentos.length - 1)); player.pendingSeek = Math.max(0, Number(resume.segundos) || 0); }
   $('#det-titulo').textContent = rec.titulo;
   $('#det-meta').textContent =
     `${fmtDur(rec.duracion)} · ${fmtFecha(rec.fecha)} · ${rec.segmentos.length} seg. · ` +
@@ -739,6 +741,13 @@ function updatePlayerFill() {
   if (a && a.duration && isFinite(a.duration)) frac += (a.currentTime / a.duration) / total;
   const el = $('#player-fill');
   if (el) el.style.width = Math.min(100, frac * 100) + '%';
+}
+
+function saltarAudio(segundos) {
+  const a = player.audio;
+  if (!a) return;
+  a.currentTime = Math.max(0, Math.min((a.duration || Infinity), a.currentTime + Number(segundos || 0)));
+  updatePlayerFill();
 }
 
 function cambiarVelocidad() {
