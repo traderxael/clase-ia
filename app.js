@@ -1470,20 +1470,37 @@ async function renderStudyDashboard() {
         <span class="study-status-pill ${esc(item.state.status || 'new')}">${esc(studyStatusName(item))}</span>
       </div>`).join('')}</div>` : '<div class="study-empty">No hay actividades disponibles en este modo.</div>'}`;
   const start = $('#study-start');
-  if (start) start.disabled = !queue.length;
-}
+    // El boton solo se habilita si hay cola Y no hay una sesion ya en curso.
+    if (start) start.disabled = !queue.length || !!studySession;
+  }
 async function startStudySession(mode) {
   const core = studyCore();
   if (!core || typeof core.buildStudyQueue !== 'function') return;
+  // Bloquear de inmediato: registrosEstudio() es asincrono y dejaria abierta
+  // la ventana para que un segundo toque reescriba la sesion en curso.
+  const start = $('#study-start');
+  if (start) start.disabled = true;
   studyMode = normalizarStudyMode(mode == null ? studyMode : mode);
-  const recs = await registrosEstudio();
+  let recs = [];
+  let fallo = false;
+  try {
+    recs = await registrosEstudio();
+  } catch (e) {
+    fallo = true;
+  }
+  if (fallo) {
+    // Si no se pudo leer la cola, devolver el control al dashboard.
+    const again = $('#study-start');
+    if (again) again.disabled = false;
+    await renderStudyDashboard();
+    toast('No se pudo preparar la sesion.', 'error');
+    return;
+  }
   const queue = core.buildStudyQueue(recs, { now: Date.now(), mode: studyMode, limit: STUDY_MAX_ACTIVITIES });
   if (!queue.length) { await renderStudyDashboard(); toast('No hay actividades para este modo.', 'error'); return; }
   studySession = { queue, index: 0, answered: 0, correct: 0, answers: Array(queue.length).fill(false), startedAt: Date.now(), pendingGrade: null, completed: false };
   const panel = $('#study-session-panel');
   if (panel) panel.hidden = false;
-  const start = $('#study-start');
-  if (start) start.disabled = true;
   renderStudyItem();
   await renderStudyDashboard();
 }
