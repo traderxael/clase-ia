@@ -19,6 +19,8 @@ const FILTRO_FAV = '__fav__';
 const busq = { idx: 0, total: 0 };
 const quizEstado = { respuestas: 0, bien: 0, orden: [], falladas: new Set(), soloFalladas: false };
 let fcEstado = { idx: 0, sabidas: new Set() };
+let studyMode = 'mixto';
+let studySession = null;
 
 /* ── Helpers ── */
 function esc(s) {
@@ -54,6 +56,147 @@ function msgVacio(icono, texto) {
 }
 function slugNombre(t) {
   return String(t).replace(/[^\w\sáéíóúñÁÉÍÓÚÑüÜ-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'clase';
+}
+function sanitizeRecordId(value) {
+  const core = window.ClaseLabStudy && window.ClaseLabStudy.sanitizeRecordId;
+  if (typeof core === 'function') return core(value);
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value) ? value : null;
+}
+async function hashSegmento(segmento) {
+  if (!segmento) return '0';
+  let bytes;
+  if (segmento instanceof ArrayBuffer) bytes = new Uint8Array(segmento);
+  else if (ArrayBuffer.isView(segmento)) bytes = new Uint8Array(segmento.buffer, segmento.byteOffset, segmento.byteLength);
+  else if (typeof segmento.arrayBuffer === 'function') bytes = new Uint8Array(await segmento.arrayBuffer());
+  else return '0';
+  const source = new Uint8Array(bytes);
+  return crypto.subtle.digest('SHA-256', source).then(buf =>
+    Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
+  );
+}
+function checkpointTranscripcion(rec, i, hash, texto, idioma) {
+  rec.transcriptionSegments = Array.isArray(rec.transcriptionSegments) ? rec.transcriptionSegments : [];
+  const otros = rec.transcriptionSegments.filter((s) => s && s.hash !== hash);
+  otros.push({ index: i, hash, texto: String(texto || ''), idioma: String(idioma || '') });
+  rec.transcriptionSegments = otros.sort((a, b) => a.index - b.index);
+  rec.transcripcion = reconstruirTranscripcion(rec);
+  if (idioma) rec.idioma = String(idioma);
+  rec.estado = 'transcribiendo';
+  return rec;
+}
+function reconstruirTranscripcion(rec) {
+  if (!rec || !Array.isArray(rec.transcriptionSegments)) return String((rec && rec.transcripcion) || '');
+  return rec.transcriptionSegments
+    .filter((s) => s && Number.isInteger(s.index) && s.index >= 0 && typeof s.hash === 'string' && typeof s.texto === 'string')
+    .sort((a, b) => a.index - b.index)
+    .map((s) => s.texto)
+    .filter(Boolean)
+    .join('\n\n');
+}
+function materialEstudio(rec) {
+  return {
+    transcripcion: rec.transcripcion, resumen: rec.resumen, puntos_clave: rec.puntos_clave, conceptos: rec.conceptos,
+    notas_md: rec.notas_md, quiz: rec.quiz, flashcards: rec.flashcards,
+    preguntas_examen: rec.preguntas_examen, errores_comunes: rec.errores_comunes,
+    completar_huecos: rec.completar_huecos, respuestas_cortas: rec.respuestas_cortas
+  };
+}
+function fingerprintMaterial(rec) {
+  const core = window.ClaseLabStudy && window.ClaseLabStudy.materialFingerprint;
+  const material = materialEstudio(rec);
+  return typeof core === 'function' ? core(material) : '';
+}
+function invalidateStudyMaterial(rec) {
+  if (!rec) return rec;
+  rec.materialVersion = Number.isSafeInteger(rec.materialVersion) && rec.materialVersion > 0 ? rec.materialVersion : 1;
+  rec.studyState = rec.studyState && typeof rec.studyState === 'object' && !Array.isArray(rec.studyState) ? rec.studyState : {};
+  rec.studySessions = Array.isArray(rec.studySessions) ? rec.studySessions : [];
+  const fp = fingerprintMaterial(rec);
+  if (fp && rec.materialFingerprint && rec.materialFingerprint !== fp) {
+    rec.materialVersion += 1;
+    rec.materialFingerprint = fp;
+    rec.studyState = {};
+    rec.studySessions = [];
+    rec.dominio = { quizMejor: null, quizHistorial: [], tarjetasSabidas: [] };
+  } else if (fp) {
+    rec.materialFingerprint = fp;
+  }
+  return rec;
+}
+function invalidarMaterialPorAudio(rec) {
+  if (!rec) return rec;
+  rec.transcriptionSegments = [];
+  rec.transcripcion = '';
+  rec.estado = 'grabada';
+  return invalidateStudyMaterial(rec);
+}
+function normalizarRegistro(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  const id = sanitizeRecordId(c.id);
+  if (!id || id === '__draft__' || id === '__proto__' || id === 'prototype' || id === 'constructor') return null;
+  const str = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : '';
+  const arr = (v, max) => Array.isArray(v) ? v.filter((x) => x != null).slice(0, max) : [];
+  const puntos = arr(c.puntos_clave, 100).filter((x) => ['string', 'number'].includes(typeof x)).map(String);
+  const errores = arr(c.errores_comunes, 100).filter((x) => ['string', 'number'].includes(typeof x)).map(String);
+  const conceptos = arr(c.conceptos, 200).filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+    .map((x) => ({ termino: str(x.termino, 200), definicion: str(x.definicion, 1000) }))
+    .filter((x) => x.termino || x.definicion);
+  const preguntas = arr(c.preguntas_examen, 200).map((x) => {
+    if (typeof x === 'string') return { pregunta: x.slice(0, 1000) };
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+    const item = { pregunta: str(x.pregunta, 1000), respuesta: str(x.respuesta, 2000) };
+    if (str(x.explicacion, 2000)) item.explicacion = str(x.explicacion, 2000);
+    return item;
+  }).filter(Boolean);
+  const quiz = arr(c.quiz, 500).filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+    .map((q) => {
+      const opciones = arr(q.opciones, 20).filter((x) => ['string', 'number'].includes(typeof x)).map(String);
+      const pregunta = str(q.pregunta, 1000);
+      return { pregunta, opciones, correcta: Number.isInteger(q.correcta) && q.correcta >= 0 && q.correcta < opciones.length ? q.correcta : null,
+        tipo: str(q.tipo, 20), explicacion: str(q.explicacion, 2000) };
+    })
+    .filter((q) => q.pregunta && q.opciones.length && q.correcta != null);
+  const flashcards = arr(c.flashcards, 500).filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+    .map((x) => {
+      const item = { frente: str(x.frente, 1000), reverso: str(x.reverso, 2000) };
+      if (str(x.explicacion, 2000)) item.explicacion = str(x.explicacion, 2000);
+      return item;
+    })
+    .filter((x) => x.frente || x.reverso);
+  const completar_huecos = arr(c.completar_huecos, 500).filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+    .map((x) => ({ frase: str(x.frase || x.texto || x.enunciado, 1500), respuesta: str(x.respuesta || x.relleno, 500), explicacion: str(x.explicacion, 2000) }))
+    .filter((x) => x.frase && x.respuesta);
+  const respuestas_cortas = arr(c.respuestas_cortas, 500).filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+    .map((x) => ({ pregunta: str(x.pregunta, 1500), respuesta: str(x.respuesta, 2000), explicacion: str(x.explicacion, 2000) }))
+    .filter((x) => x.pregunta);
+  const marcas = arr(c.marcas, 500).filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+    .map((x) => ({ seg: Math.max(1, Number.isSafeInteger(x.seg) ? x.seg : 1), t: Number.isFinite(x.t) ? x.t : 0, label: str(x.label, 200) }));
+  const dominio = c.dominio && typeof c.dominio === 'object' && !Array.isArray(c.dominio) ? c.dominio : {};
+  const rec = baseRec({
+    id, titulo: str(c.titulo, 300) || 'Clase importada',
+    fecha: str(c.fecha, 100) || new Date().toISOString(),
+    duracion: Number.isFinite(c.duracion) && c.duracion >= 0 ? c.duracion : 0,
+    mime: str(c.mime, 200), ext: str(c.ext, 20),
+    segmentos: [], segmentosCount: Number.isSafeInteger(c.segmentosCount) ? c.segmentosCount : 0,
+    transcripcion: str(c.transcripcion, 2000000), idioma: str(c.idioma, 30),
+    resumen: str(c.resumen, 50000), puntos_clave: puntos, conceptos, notas_md: str(c.notas_md, 1000000),
+    quiz, flashcards, preguntas_examen: preguntas, errores_comunes: errores,
+    completar_huecos, respuestas_cortas, materia: str(c.materia, 40), favorito: c.favorito === true, marcas,
+    dominio: {
+      quizMejor: Number.isFinite(dominio.quizMejor) ? dominio.quizMejor : null,
+      quizHistorial: arr(dominio.quizHistorial, 200).filter((x) => x && typeof x === 'object'),
+      tarjetasSabidas: arr(dominio.tarjetasSabidas, 500).filter(Number.isSafeInteger)
+    },
+    materialVersion: Number.isSafeInteger(c.materialVersion) && c.materialVersion > 0 ? c.materialVersion : 1,
+    studyState: c.studyState && typeof c.studyState === 'object' && !Array.isArray(c.studyState) ? c.studyState : {},
+    studySessions: arr(c.studySessions, 500).filter((x) => x && typeof x === 'object'),
+    transcriptionSegments: [], studyMode: str(c.studyMode, 30) || 'mixto'
+  });
+  invalidateStudyMaterial(rec);
+  if (!rec.transcripcion && !rec.notas_md) rec.estado = 'grabada';
+  else if (rec.notas_md || rec.quiz.length) rec.estado = 'estudio';
+  else rec.estado = 'transcrita';
+  return rec;
 }
 let toastTimer = null;
 function toast(msg, tipo) {
@@ -188,7 +331,9 @@ function baseRec(extra) {
     resumen: '', puntos_clave: [], conceptos: [], notas_md: '',
     quiz: [], flashcards: [], preguntas_examen: [], errores_comunes: [],
     materia: '', favorito: false, marcas: [],
-    dominio: { quizMejor: null, quizHistorial: [], tarjetasSabidas: [] }
+    dominio: { quizMejor: null, quizHistorial: [], tarjetasSabidas: [] },
+    materialVersion: 1, materialFingerprint: '', studyState: {}, studySessions: [],
+    transcriptionSegments: [], studyMode: 'mixto', completar_huecos: [], respuestas_cortas: []
   }, extra || {});
 }
 
@@ -499,6 +644,7 @@ function showView(v) {
   if (nav) nav.classList.add('active');
   window.scrollTo(0, 0);
   if (v === 'clases') renderLista();
+  if (v === 'estudio') renderStudyDashboard();
   if (v === 'ajustes') renderAjustes();
   if (v === 'grabar') mostrarBorrador();
 }
@@ -550,24 +696,48 @@ async function renderLista() {
   }
   $('#empty-filtro').hidden = true;
   cont.innerHTML = recs.map((r) => `
-    <div class="clase-item" onclick="abrirClase('${r.id}')" role="button" tabindex="0">
+    <div class="clase-item" data-id="${esc(r.id)}" role="button" tabindex="0">
       <div class="clase-emoji">${r.estado === 'estudio' ? '🤖' : r.estado === 'grabada' ? '🎧' : '📚'}</div>
       <div class="clase-info">
         <div class="clase-nombre">${esc(r.titulo)}</div>
         <div class="clase-meta">${fmtDur(r.duracion)} · ${fmtFecha(r.fecha)}${r.materia ? ' · 📁 ' + esc(r.materia) : ''}</div>
       </div>
-      <button class="fav-star ${r.favorito ? 'on' : ''}" onclick="event.stopPropagation();toggleFavorito('${r.id}')" title="Favorito" aria-label="Favorito">${r.favorito ? '★' : '☆'}</button>
+      <button class="fav-star ${r.favorito ? 'on' : ''}" data-action="favorito" data-id="${esc(r.id)}" title="Favorito" aria-label="Favorito">${r.favorito ? '★' : '☆'}</button>
       ${chipEstado(r)}
     </div>`).join('');
 }
 
+async function manejarClickLista(e) {
+  const fila = e.target.closest && e.target.closest('.clase-item');
+  if (!fila) return;
+  const id = sanitizeRecordId(fila.dataset.id);
+  if (!id) return;
+  if (e.target.closest('.fav-star')) {
+    e.stopPropagation();
+    await toggleFavorito(id);
+  } else {
+    await abrirClase(id);
+  }
+}
+async function manejarTeclaLista(e) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const fila = e.target.closest && e.target.closest('.clase-item');
+  if (!fila || e.target.closest('.fav-star')) return;
+  const id = sanitizeRecordId(fila.dataset.id);
+  if (!id) return;
+  e.preventDefault();
+  await abrirClase(id);
+}
+
 async function toggleFavorito(id) {
-  const rec = await dbGet(id);
+  const safeId = sanitizeRecordId(id);
+  if (!safeId) return;
+  const rec = await dbGet(safeId);
   if (!rec) return;
   rec.favorito = !rec.favorito;
   await dbPut(rec);
   haptic(15);
-  if (claseAbiertaId === id) actualizarFavAbierta(rec);
+  if (claseAbiertaId === safeId) actualizarFavAbierta(rec);
   await renderLista();
 }
 function actualizarFavAbierta(rec) {
@@ -583,7 +753,9 @@ async function toggleFavoritoAbierta() {
 }
 
 async function abrirClase(id) {
-  claseAbiertaId = id;
+  const safeId = sanitizeRecordId(id);
+  if (!safeId) { showView('clases'); return; }
+  claseAbiertaId = safeId;
   await renderDetalle();
   showView('clase');
 }
@@ -591,6 +763,12 @@ async function abrirClase(id) {
 async function renderDetalle() {
   const rec = await dbGet(claseAbiertaId);
   if (!rec) { showView('clases'); return; }
+  const fingerprintAnterior = rec.materialFingerprint;
+  const versionAnterior = rec.materialVersion;
+  invalidateStudyMaterial(rec);
+  if (rec.materialFingerprint !== fingerprintAnterior || rec.materialVersion !== versionAnterior) {
+    await dbPut(rec);
+  }
   currentRec = rec;
   terminarPlayer();
   $('#det-titulo').textContent = rec.titulo;
@@ -753,6 +931,7 @@ async function borrarSegmentoActual() {
     return m;
   }).filter(Boolean);
   rec.duracion = Math.max(5000, rec.duracion - (rec.duracion / (rec.segmentos.length + 1)));
+  invalidarMaterialPorAudio(rec);
   await dbPut(rec);
   currentRec = rec;
   player.idx = Math.min(borrado, rec.segmentos.length - 1);
@@ -884,43 +1063,57 @@ async function transcribirClase() {
   if (ocupadoIA) return;
   const rec = await dbGet(claseAbiertaId);
   if (!rec) return;
-  if (!rec.segmentos.length) { toast('No hay audio para transcribir.', 'error'); return; }
+  const segmentos = Array.isArray(rec.segmentos) ? rec.segmentos : [];
+  if (!segmentos.length) { toast('No hay audio para transcribir.', 'error'); return; }
   if (!getKey()) { toast('Configura tu clave de Groq en Ajustes 🔑', 'error'); showView('ajustes'); return; }
   ocupadoIA = true;
   $('#btn-transcribir').disabled = true;
   $('#btn-estudio').disabled = true;
   const prog = $('#progreso'); prog.hidden = false; prog.classList.add('indeterminado');
   try {
-    for (let i = 0; i < rec.segmentos.length; i++) {
+    rec.transcriptionSegments = Array.isArray(rec.transcriptionSegments) ? rec.transcriptionSegments : [];
+    rec.transcripcion = reconstruirTranscripcion(rec);
+    for (let i = 0; i < segmentos.length; i++) {
+      const hash = await hashSegmento(segmentos[i]);
+      const previo = rec.transcriptionSegments.find((s) => s && s.index === i && s.hash === hash && typeof s.texto === 'string');
+      if (previo) {
+        prog.classList.remove('indeterminado');
+        $('#progreso-texto').textContent = `Reanudando segmento ${i + 1} de ${segmentos.length}…`;
+        $('#progreso-fill').style.width = Math.round((i / segmentos.length) * 100) + '%';
+        continue;
+      }
       prog.classList.remove('indeterminado');
-      $('#progreso-texto').textContent = `Transcribiendo segmento ${i + 1} de ${rec.segmentos.length}…`;
-      $('#progreso-fill').style.width = Math.round((i / rec.segmentos.length) * 100) + '%';
+      $('#progreso-texto').textContent = `Transcribiendo segmento ${i + 1} de ${segmentos.length}…`;
+      $('#progreso-fill').style.width = Math.round((i / segmentos.length) * 100) + '%';
       const headers = {
         'Content-Type': 'application/octet-stream',
         'x-audio-ext': rec.ext || 'webm',
         'x-groq-key': getKey()
       };
       if (rec.materia) headers['x-audio-prompt'] = 'Clase de ' + rec.materia;
-      const r = await fetch('/api/transcribe', { method: 'POST', headers, body: rec.segmentos[i] });
+      const r = await fetch('/api/transcribe', { method: 'POST', headers, body: segmentos[i] });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Error al transcribir');
-      rec.transcripcion = (rec.transcripcion ? rec.transcripcion + '\n\n' : '') + (d.texto || '');
-      if (d.idioma) rec.idioma = d.idioma;
-      rec.estado = 'transcribiendo';
+      checkpointTranscripcion(rec, i, hash, d.texto || '', d.idioma || '');
       await dbPut(rec);
     }
     rec.estado = 'transcrita';
     await dbPut(rec);
+    invalidateStudyMaterial(rec);
+    await dbPut(rec);
     haptic(30);
     toast('Transcripción completa ✓', 'ok');
   } catch (e) {
+    rec.estado = 'transcribiendo';
+    await dbPut(rec).catch(() => {});
     toast(String(e.message || e), 'error');
+  } finally {
+    prog.hidden = true; prog.classList.remove('indeterminado');
+    $('#progreso-fill').style.width = '0%';
+    ocupadoIA = false;
+    await renderLista();
+    await renderDetalle();
   }
-  prog.hidden = true; prog.classList.remove('indeterminado');
-  $('#progreso-fill').style.width = '0%';
-  ocupadoIA = false;
-  await renderLista();
-  await renderDetalle();
 }
 
 /* ── IA: estudio ── */
@@ -967,9 +1160,14 @@ async function generarEstudio() {
     rec.quiz = d.quiz || [];
     rec.flashcards = d.flashcards || [];
     rec.preguntas_examen = d.preguntas_examen || [];
-    rec.errores_comunes = d.errores_comunes || [];
+    rec.errores_comunes = Array.isArray(d.errores_comunes) ? d.errores_comunes : [];
+    rec.completar_huecos = d.completar_huecos || [];
+    rec.respuestas_cortas = d.respuestas_cortas || [];
     rec.estado = 'estudio';
     rec.dominio = { quizMejor: null, quizHistorial: [], tarjetasSabidas: [] };
+    rec.studyState = {};
+    rec.studySessions = [];
+    invalidateStudyMaterial(rec);
     await dbPut(rec);
     $('#progreso-fill').style.width = '100%';
     haptic([30, 50, 30]);
@@ -1158,6 +1356,298 @@ function reiniciarMazo() {
   pintarFlashcard();
 }
 
+/* ── Study Workbench: cola, modos, feedback y persistencia ── */
+const STUDY_MODES = ['mixto', 'flashcard', 'multiple-choice', 'true-false', 'cloze', 'short-answer'];
+const STUDY_MODE_LABELS = {
+  mixto: 'Sesión mixta', flashcard: 'Flashcards', 'multiple-choice': 'Opción múltiple',
+  'true-false': 'Verdadero/Falso', cloze: 'Completar huecos', 'short-answer': 'Respuesta corta'
+};
+const STUDY_MODE_ICONS = {
+  mixto: '🧠', flashcard: '🃏', 'multiple-choice': '🔘', 'true-false': '✓', cloze: '⭕', 'short-answer': '✍️'
+};
+const STUDY_MAX_ACTIVITIES = 12;
+
+function normalizarStudyMode(mode) {
+  const value = String(mode || 'mixto');
+  return STUDY_MODES.includes(value) ? value : 'mixto';
+}
+function setStudyMode(mode) {
+  studyMode = normalizarStudyMode(mode);
+  $$('[data-study-mode]').forEach((button) => button.classList.toggle('on', button.dataset.studyMode === studyMode));
+  const label = $('#study-mode-label');
+  if (label) label.textContent = STUDY_MODE_LABELS[studyMode];
+  renderStudyDashboard();
+}
+function studyModeFilterDescription(mode) {
+  const value = normalizarStudyMode(mode);
+  if (value === 'mixto') return 'La sesión mezcla los modos disponibles en la cola.';
+  if (value === 'flashcard') return 'Responde mentalmente y revela la tarjeta para autoevaluarte.';
+  if (value === 'multiple-choice') return 'Elige una opción y comprueba la respuesta esperada.';
+  if (value === 'true-false') return 'Decide si la afirmación es verdadera o falsa.';
+  if (value === 'cloze') return 'Completa el hueco con la palabra que falta.';
+  return 'Escribe una respuesta; si la grading es ambigua, podrás evaluarla explícitamente.';
+}
+function studyCore() { return window.ClaseLabStudy || null; }
+function studyExpectedAnswer(item) {
+  if (!item || item == null) return '';
+  if (Array.isArray(item.options) && item.answer !== '' && item.answer != null && Number.isInteger(Number(item.answer))) {
+    return item.options[Number(item.answer)] || '';
+  }
+  return item.answer == null ? '' : String(item.answer);
+}
+function studyModeName(item) { return STUDY_MODE_LABELS[item && item.mode] || 'Estudio'; }
+function studyStatusName(item) {
+  const status = item && item.state && item.state.status;
+  return status === 'weak' ? 'débil' : status === 'new' ? 'nueva' : 'pendiente';
+}
+function estudioTieneMaterial(rec) {
+  return Boolean(rec && Array.isArray(rec.flashcards) && rec.flashcards.length ||
+    Array.isArray(rec.quiz) && rec.quiz.length ||
+    Array.isArray(rec.preguntas_examen) && rec.preguntas_examen.length ||
+    Array.isArray(rec.completar_huecos) && rec.completar_huecos.length ||
+    Array.isArray(rec.respuestas_cortas) && rec.respuestas_cortas.length);
+}
+async function registrosEstudio() {
+  const recs = await dbAll();
+  return recs.filter(estudioTieneMaterial);
+}
+function limpiarPanelEstudio() {
+  const panel = $('#study-session-panel');
+  const feedback = $('#study-feedback');
+  const self = $('#study-self-assessment');
+  const next = $('#study-next');
+  const input = $('#study-answer-input');
+  const label = $('#study-answer-label');
+  if (panel) panel.hidden = true;
+  if (feedback) feedback.hidden = true;
+  if (self) self.hidden = true;
+  if (next) next.hidden = true;
+  if (input) { input.hidden = true; input.value = ''; }
+  if (label) label.hidden = true;
+}
+function showStudyFeedback(item, grade) {
+  const feedback = $('#study-feedback');
+  const text = $('#study-feedback-text');
+  const expected = $('#study-expected-answer');
+  const explanation = $('#study-explanation');
+  const next = $('#study-next');
+  if (feedback) feedback.hidden = false;
+  if (text) text.textContent = grade && grade.correct === true ? '✅ ¡Correcta!' : grade && grade.correct === false ? '❌ Necesita repaso.' : 'ℹ️ Revisa tu respuesta.';
+  if (expected) expected.textContent = studyExpectedAnswer(item);
+  if (explanation) explanation.textContent = item && item.explanation ? String(item.explanation) : 'No hay una explicación adicional para esta actividad.';
+  if (next) next.hidden = false;
+}
+async function renderStudyDashboard() {
+  const core = studyCore();
+  const dashboard = $('#study-dashboard');
+  if (!core || typeof core.buildStudyQueue !== 'function') {
+    if (dashboard) dashboard.innerHTML = '<div class="study-empty">El núcleo de estudio no está disponible.</div>';
+    return;
+  }
+  const recs = await registrosEstudio();
+  const now = Date.now();
+  const allItems = recs.flatMap((rec) => core.deriveStudyItems(rec, now));
+  const queue = core.buildStudyQueue(recs, { now, mode: studyMode, limit: STUDY_MAX_ACTIVITIES });
+  const overdue = allItems.filter((item) => item.state && item.state.dueAt != null && item.state.dueAt <= now).length;
+  const weak = allItems.filter((item) => item.state && item.state.status === 'weak').length;
+  const fresh = allItems.filter((item) => item.state && item.state.status === 'new').length;
+  const titulos = new Map(recs.map((rec) => [rec.id, rec.titulo || 'Clase']));
+  if (!dashboard) return;
+  dashboard.innerHTML = `
+    <h3>Tu siguiente sesión</h3>
+    <p class="muted">${esc(studyModeFilterDescription(studyMode))}</p>
+    <div class="study-summary-grid">
+      <div class="study-summary-card overdue"><strong>${overdue}</strong><span>vencidas</span></div>
+      <div class="study-summary-card weak"><strong>${weak}</strong><span>débiles</span></div>
+      <div class="study-summary-card new"><strong>${fresh}</strong><span>nuevas</span></div>
+    </div>
+    <h3>Cola corta · ${STUDY_MODE_LABELS[studyMode]}</h3>
+    ${queue.length ? `<div class="study-queue-list">${queue.map((item) => `
+      <div class="study-queue-item">
+        <span>${STUDY_MODE_ICONS[item.mode] || '📘'}</span>
+        <div class="study-queue-title">${esc(item.prompt)}<div class="muted">${esc(titulos.get(item.recordId) || 'Clase')}</div></div>
+        <span class="study-mode-pill">${esc(studyModeName(item))}</span>
+        <span class="study-status-pill ${esc(item.state.status || 'new')}">${esc(studyStatusName(item))}</span>
+      </div>`).join('')}</div>` : '<div class="study-empty">No hay actividades disponibles en este modo.</div>'}`;
+  const start = $('#study-start');
+  if (start) start.disabled = !queue.length;
+}
+async function startStudySession(mode) {
+  const core = studyCore();
+  if (!core || typeof core.buildStudyQueue !== 'function') return;
+  studyMode = normalizarStudyMode(mode == null ? studyMode : mode);
+  const recs = await registrosEstudio();
+  const queue = core.buildStudyQueue(recs, { now: Date.now(), mode: studyMode, limit: STUDY_MAX_ACTIVITIES });
+  if (!queue.length) { await renderStudyDashboard(); toast('No hay actividades para este modo.', 'error'); return; }
+  studySession = { queue, index: 0, answered: 0, correct: 0, answers: Array(queue.length).fill(false), startedAt: Date.now(), pendingGrade: null, completed: false };
+  const panel = $('#study-session-panel');
+  if (panel) panel.hidden = false;
+  const start = $('#study-start');
+  if (start) start.disabled = true;
+  renderStudyItem();
+  await renderStudyDashboard();
+}
+function renderStudyItem() {
+  if (!studySession || !studySession.queue.length) return;
+  if (studySession.index >= studySession.queue.length) { finishStudySession(); return; }
+  const item = studySession.queue[studySession.index];
+  const progress = $('#study-session-progress');
+  const itemBox = $('#study-item');
+  const options = $('#study-answer-options');
+  const input = $('#study-answer-input');
+  const label = $('#study-answer-label');
+  const submit = $('#study-submit');
+  const feedback = $('#study-feedback');
+  const self = $('#study-self-assessment');
+  const next = $('#study-next');
+  if (progress) progress.textContent = `Actividad ${studySession.index + 1} de ${studySession.queue.length}`;
+  if (itemBox) itemBox.innerHTML = `<div class="study-item-label">${esc(studyModeName(item))}</div><div class="study-item-prompt">${esc(item.prompt)}</div>`;
+  if (options) options.innerHTML = '';
+  if (input) { input.hidden = true; input.value = ''; }
+  if (label) label.hidden = true;
+  if (submit) { submit.disabled = false; submit.hidden = false; }
+  if (feedback) feedback.hidden = true;
+  if (self) self.hidden = true;
+  if (next) next.hidden = true;
+  if (item.mode === 'flashcard') {
+    if (options) options.innerHTML = '<button class="btn primary" type="button" onclick="revealStudyCard()">👀 Revelar respuesta</button>';
+    if (submit) submit.hidden = true;
+  } else if (item.mode === 'multiple-choice' || item.mode === 'true-false') {
+    if (options) options.innerHTML = (Array.isArray(item.options) ? item.options : []).map((option, index) =>
+      `<label class="study-option"><input type="radio" name="study-option" value="${index}" /> <span>${esc(option)}</span></label>`).join('');
+  } else if (item.mode === 'cloze' || item.mode === 'short-answer') {
+    if (input) input.hidden = false;
+    if (label) label.hidden = false;
+  }
+}
+function revealStudyCard() {
+  if (!studySession) return;
+  const item = studySession.queue[studySession.index];
+  if (!item || item.mode !== 'flashcard') return;
+  studySession.pendingGrade = { reveal: true, needsSelfAssessment: true, persisted: false };
+  showStudyFeedback(item, { correct: null });
+  const self = $('#study-self-assessment');
+  const next = $('#study-next');
+  if (self) self.hidden = false;
+  if (next) next.hidden = true;
+}
+function studySelectedOption() {
+  const checked = document.querySelector('input[name="study-option"]:checked');
+  if (!checked) return null;
+  const index = Number(checked.value);
+  return Number.isInteger(index) ? index : null;
+}
+async function submitStudyAnswer() {
+  if (!studySession || studySession.index >= studySession.queue.length || studySession.pendingGrade && studySession.pendingGrade.persisted) return;
+  const item = studySession.queue[studySession.index];
+  if (!item) return;
+  let response;
+  if (item.mode === 'flashcard') {
+    revealStudyCard();
+    return;
+  } else if (item.mode === 'multiple-choice' || item.mode === 'true-false') {
+    const answer = studySelectedOption();
+    if (answer == null) { toast('Selecciona una opción.', 'error'); return; }
+    response = { answer };
+  } else {
+    const input = $('#study-answer-input');
+    const answer = input ? String(input.value || '').trim() : '';
+    if (!answer) { toast('Escribe una respuesta.', 'error'); return; }
+    response = { answer };
+  }
+  await gradeAndPersistStudyItem(item, response);
+}
+async function submitStudySelfAssessment(correct) {
+  if (!studySession || !studySession.pendingGrade) return;
+  const item = studySession.queue[studySession.index];
+  if (!item) return;
+  const response = studySession.pendingGrade.response;
+  const answer = response && Object.prototype.hasOwnProperty.call(response, 'answer')
+    ? response.answer
+    : studySelectedAnswerForItem(item);
+  await gradeAndPersistStudyItem(item, { answer, selfAssessment: correct === true });
+}
+function studySelectedAnswerForItem(item) {
+  if (!item) return '';
+  if (item.mode === 'multiple-choice' || item.mode === 'true-false') return studySelectedOption();
+  const input = $('#study-answer-input');
+  return input ? String(input.value || '').trim() : '';
+}
+async function gradeAndPersistStudyItem(item, response) {
+  const core = studyCore();
+  if (!core || typeof core.gradeAnswer !== 'function') return;
+  const grade = core.gradeAnswer(item, response);
+  const needsSelf = grade.needsSelfAssessment === true || grade.correct === null;
+  studySession.pendingGrade = { response, grade, needsSelfAssessment: needsSelf, persisted: false };
+  showStudyFeedback(item, grade);
+  const self = $('#study-self-assessment');
+  const next = $('#study-next');
+  if (self) self.hidden = !needsSelf;
+  if (next) next.hidden = true;
+  if (needsSelf) return;
+  await persistStudyResult(item, grade);
+}
+async function persistStudyResult(item, grade) {
+  const core = studyCore();
+  const recId = sanitizeRecordId(item && item.recordId);
+  if (!core || !recId || !item || !studySession) return false;
+  const rec = await dbGet(recId);
+  if (!rec) {
+    toast('No se pudo guardar el resultado. Inténtalo de nuevo.', 'error');
+    return false;
+  }
+  rec.studyState = rec.studyState && typeof rec.studyState === 'object' && !Array.isArray(rec.studyState) ? rec.studyState : {};
+  const now = Date.now();
+  rec.studyState[item.id] = core.recordReview(item, grade, now);
+  await dbPut(rec);
+  studySession.answers[studySession.index] = true;
+  studySession.answered += 1;
+  if (grade.correct === true) studySession.correct += 1;
+  studySession.pendingGrade = { ...(studySession.pendingGrade || {}), persisted: true, grade };
+  const next = $('#study-next');
+  if (next) next.hidden = false;
+  haptic(grade.correct === true ? 20 : [40, 60, 40]);
+  return true;
+}
+async function advanceStudySession() {
+  if (!studySession || !studySession.pendingGrade || !studySession.pendingGrade.persisted) return;
+  studySession.index += 1;
+  studySession.pendingGrade = null;
+  if (studySession.index >= studySession.queue.length) {
+    await finishStudySession();
+    return;
+  }
+  renderStudyItem();
+}
+async function finishStudySession() {
+  if (!studySession || studySession.completed) return;
+  if (studySession.index < studySession.queue.length) return;
+  if (studySession.queue.some((_, index) => !studySession.answers || !studySession.answers[index])) return;
+  const session = studySession;
+  const itemCounts = new Map();
+  for (const item of session.queue) itemCounts.set(item.recordId, (itemCounts.get(item.recordId) || 0) + 1);
+  for (const [recordId, count] of itemCounts) {
+    const rec = await dbGet(recordId);
+    if (!rec) continue;
+    rec.studySessions = Array.isArray(rec.studySessions) ? rec.studySessions : [];
+    rec.studySessions.push({ id: 's' + Date.now() + '-' + recordId, startedAt: new Date(session.startedAt).toISOString(), finishedAt: new Date().toISOString(), mode: studyMode, answered: session.answered, correct: session.correct, total: count, completed: true });
+    await dbPut(rec);
+  }
+  session.completed = true;
+  studySession = null;
+  limpiarPanelEstudio();
+  await renderStudyDashboard();
+  toast('Sesión completada ✓', 'ok');
+}
+function abandonStudySession() {
+  if (!studySession) return;
+  if (studySession.queue.length && studySession.answered > 0 && !confirm('¿Abandonar la sesión? Los resultados ya guardados se conservarán.')) return;
+  studySession = null;
+  limpiarPanelEstudio();
+  renderStudyDashboard();
+  toast('Sesión abandonada', 'ok');
+}
+
 /* ── Clase: renombrar / borrar ── */
 async function renombrarClase() {
   const rec = await dbGet(claseAbiertaId);
@@ -1277,19 +1767,18 @@ async function importarBackup(input) {
     const datos = JSON.parse(txt);
     if (datos.app !== 'claselab' || !Array.isArray(datos.clases)) throw new Error('Archivo no válido');
     let nuevas = 0;
+    let descartadas = 0;
     for (const c of datos.clases) {
-      if (!c || !c.id) continue;
-      const existe = await dbGet(c.id);
+      const rec = normalizarRegistro(c);
+      if (!rec) { descartadas++; continue; }
+      const existe = await dbGet(rec.id);
       if (existe) continue;
-      const rec = baseRec(Object.assign({}, c, { segmentos: [], estado: c.estado || 'grabada' }));
-      if (!rec.transcripcion && !rec.notas_md) rec.estado = 'grabada';
-      else if (rec.notas_md || rec.quiz && rec.quiz.length) rec.estado = 'estudio';
-      else rec.estado = 'transcrita';
       await dbPut(rec);
       nuevas++;
     }
     await renderLista();
-    toast(`Importadas ${nuevas} clases ✓${nuevas === 0 ? ' (ya existían)' : ''}`, 'ok');
+    const avisoDescartes = descartadas ? ` · ${descartadas} descartada(s) por datos inválidos` : '';
+    toast(`Importadas ${nuevas} clases ✓${nuevas === 0 ? ' (ya existían)' : ''}${avisoDescartes}`, 'ok');
   } catch (e) {
     toast('Error al importar: ' + e.message, 'error');
   }
@@ -1359,6 +1848,10 @@ window.addEventListener('beforeinstallprompt', (e) => {
   const b = $('#btn-instalar');
   if (b) b.hidden = false;
 });
+
+/* ── Delegación segura de la lista de clases ── */
+$('#lista-clases').addEventListener('click', manejarClickLista);
+$('#lista-clases').addEventListener('keydown', manejarTeclaLista);
 
 /* ── Wake lock / guardado al salir ── */
 document.addEventListener('visibilitychange', async () => {

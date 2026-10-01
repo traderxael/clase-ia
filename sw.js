@@ -1,8 +1,9 @@
-const CACHE = 'claselab-v3';
+const CACHE = 'claselab-v4';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './study-core.js',
   './app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',

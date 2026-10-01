@@ -1,38 +1,78 @@
-# ClaseLab — Estudia con IA (Android)
+# ClaseLab — PWA web y Android
 
-ClaseLab es una aplicación nativa para Android desarrollada en **Kotlin** y **Jetpack Compose** que transforma la manera en que los estudiantes graban, repasan y dominan los contenidos de sus clases universitarias o escolares.
+ClaseLab tiene dos clientes con capacidades distintas. La documentación de este repositorio no debe hacerlos pasar por la misma aplicación.
 
-## Características principales
+## Dos clientes, dos alcances
 
-- 🎙️ **Grabación de audio en vivo**:
-  - Grabación continua con selector de calidad (32 kbps hasta 96 kbps).
-  - Medidor de amplitud sonora en tiempo real.
-  - Pausa y reanudación en cualquier momento.
-  - Marcadores de momentos clave durante la clase (🔖) con salto directo en reproducción.
-  - Rescate y continuidad automática de grabaciones interrumpidas (borradores).
-  - Importación directa de archivos de audio existentes (`.m4a`, `.mp3`, `.wav`).
+### PWA web (este repositorio, entrega actual)
 
-- 🤖 **Integración con Inteligencia Artificial**:
-  - **Transcripción de audio completa**: Convierte el audio de la clase en texto de alta precisión utilizando IA (Gemini multimodal o Whisper de Groq).
-  - **Generación de material de estudio pedagógico**:
-    - **Resumen ejecutivo**: Párrafo explicativo de alta calidad.
-    - **Puntos clave**: Ideas esenciales numeradas.
-    - **Conceptos clave**: Términos técnicos con definiciones concisas.
-    - **Apuntes en Markdown**: Notas enriquecidas con títulos temáticos, viñetas y sección de preparación de examen.
-    - **Quiz interactivo**: Preguntas de opción múltiple y verdadero/falso con retroalimentación inmediata, explicaciones y guardado de mejores puntuaciones.
-    - **Flashcards interactivas**: Tarjetas con animación 3D de volteo y seguimiento de dominio.
-    - **Preguntas probables de examen**: Preguntas con respuestas modelo expandibles.
-    - **Errores comunes**: Advertencias de fallos típicos en exámenes.
+- Aplicación web instalable (`manifest.webmanifest` y service worker), pensada para navegador de escritorio o móvil.
+- Graba audio con `MediaRecorder`, permite importar audio, transcribir mediante las rutas web y generar material de estudio con IA.
+- Guarda transcripciones, material y estado de estudio localmente en IndexedDB; el audio no se incluye en las copias de seguridad JSON.
+- Usa `study-core.js` como núcleo determinista compartido entre el navegador y las pruebas Node.
+- La interfaz web incluye el flujo de estudio activo: flashcards, opción múltiple, verdadero/falso, completar huecos y respuesta corta.
+- El estado de repaso (SRS) se calcula y persiste por actividad, no por clase completa. El material generado lleva versión y fingerprint; si cambia, se invalida el progreso incompatible.
+- Las llamadas de IA requieren una clave configurada por la persona usuaria o una variable `GROQ_API_KEY` en el despliegue. Las pruebas de este repositorio no llaman a IA ni consumen credenciales.
 
-- 📚 **Gestión y organización de clases**:
-  - Búsqueda en tiempo real por título, materia o contenido de transcripción.
-  - Filtros rápidos por favoritas y materias dinámicas.
-  - Reproductor integrado con control de velocidad (1x, 1.25x, 1.5x, 2x) y búsqueda por marcas de tiempo.
-  - Búsqueda interna en la transcripción con conteo de coincidencias y resaltado.
-  - Exportación y copiado rápido de textos, resúmenes y notas.
+### Android (fuera de esta entrega)
 
-- 💾 **Persistencia y respaldo**:
-  - Base de datos local robusta con **Room**.
-  - Exportación e importación de copias de seguridad en formato JSON.
-  - Monitor de almacenamiento en disco para audios grabados.
-  - Soporte de temas Claro y Oscuro adaptativo.
+- Es una aplicación nativa separada, escrita en Kotlin y Jetpack Compose, con persistencia local Room.
+- Esta entrega modifica únicamente la PWA y sus verificaciones; no modifica, construye ni prueba el cliente Android.
+- Los cinco modos y el SRS descritos abajo corresponden al workbench web y no deben asumirse implementados en Android.
+
+## Qué incluye el material de estudio
+
+La PWA permite trabajar con cinco modos:
+
+1. **Flashcards**: revelar frente/reverso y registrar la respuesta.
+2. **Opción múltiple**: seleccionar una alternativa y recibir feedback.
+3. **Verdadero/falso**: comprobar una afirmación binaria.
+4. **Completar huecos**: escribir el dato que falta.
+5. **Respuesta corta**: comparar de forma lexical y pedir autoevaluación explícita cuando no haya certeza.
+
+Cada actividad tiene su propio estado de dificultad, conteo de repasos, próximo vencimiento y número de olvidos. El SRS usa intervalos crecientes, reprograma los fallos para el día siguiente y limita el intervalo a 60 días. Los cambios de audio o de material invalidan checkpoints y progreso que ya no corresponde.
+
+## Verificación local reproducible
+
+Requisitos: Node.js 22+ y npm. Las verificaciones no necesitan red, Vercel, Android ni credenciales.
+
+Desde la raíz del repositorio:
+
+```bash
+npm test
+```
+
+Ejecuta las suites existentes junto con `tests/static-integrity.test.cjs` y `tests/study-workbench-ui.test.cjs`:
+
+- contrato de API;
+- núcleo de estudio;
+- seguridad web;
+- interfaz del workbench;
+- integridad estática.
+
+Para ejecutar además las comprobaciones de sintaxis:
+
+```bash
+npm run check
+```
+
+`npm run check` ejecuta `npm test` y `node --check` sobre `app.js`, `study-core.js`, `sw.js`, `api/estudiar.js` y `api/transcribe.js`.
+
+## Estructura relevante
+
+- `index.html`, `styles.css`, `app.js`: cliente PWA.
+- `study-core.js`: derivación de actividades, cola, calificación, SRS y versionado de material.
+- `api/`: endpoints y contratos defensivos de transcripción/estudio.
+- `tests/`: pruebas unitarias, de contrato, seguridad web e integridad estática.
+- `app/`: cliente Android nativo, deliberadamente fuera de esta tarea.
+
+## Datos, IA y despliegue
+
+- La transcripción y la generación de estudio no se ejecutan durante `npm test` ni `npm run check`.
+- No se incluyen claves, `.env` ni secretos en las pruebas.
+- `vercel.json` describe únicamente la superficie de hosting/configuración web; no implica que el cliente Android se despliegue ahí.
+- El rate limit de los endpoints web es best-effort y no sustituye autenticación ni un WAF de producción.
+
+## Estado de la entrega
+
+Esta modificación cubre la documentación honesta, los comandos reproducibles y las pruebas de integridad estática. Las capacidades de UI descritas arriba deben verificarse también en el navegador con la rama/payload que se entregue; la prueba estática no sustituye una sesión manual ni la validación visual en dispositivos.
