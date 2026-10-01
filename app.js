@@ -19,6 +19,15 @@ const FILTRO_FAV = '__fav__';
 const busq = { idx: 0, total: 0 };
 const quizEstado = { respuestas: 0, bien: 0, orden: [], falladas: new Set(), soloFalladas: false };
 let fcEstado = { idx: 0, sabidas: new Set() };
+function resetQuizEstado() {
+  quizEstado.respuestas = 0;
+  quizEstado.bien = 0;
+  quizEstado.orden = [];
+  quizEstado.falladas = new Set();
+}
+function resetFlashcardEstado() {
+  fcEstado = { idx: 0, sabidas: new Set() };
+}
 let studyMode = 'mixto';
 let studySession = null;
 
@@ -76,7 +85,11 @@ async function hashSegmento(segmento) {
 }
 function checkpointTranscripcion(rec, i, hash, texto, idioma) {
   rec.transcriptionSegments = Array.isArray(rec.transcriptionSegments) ? rec.transcriptionSegments : [];
-  const otros = rec.transcriptionSegments.filter((s) => s && s.hash !== hash);
+  // Un segmento se identifica por (index, hash), no solo por hash: dos
+  // tramos de audio identicos (silencio) comparten hash y no deben
+  // expulsarse entre si. Rehacer checkpoint del mismo index+hash si
+  // debe reemplazar la entrada, no duplicarla.
+  const otros = rec.transcriptionSegments.filter((s) => s && (s.index !== i || s.hash !== hash));
   otros.push({ index: i, hash, texto: String(texto || ''), idioma: String(idioma || '') });
   rec.transcriptionSegments = otros.sort((a, b) => a.index - b.index);
   rec.transcripcion = reconstruirTranscripcion(rec);
@@ -756,6 +769,11 @@ async function abrirClase(id) {
   const safeId = sanitizeRecordId(id);
   if (!safeId) { showView('clases'); return; }
   claseAbiertaId = safeId;
+  // El quiz y las flashcards se reinician por clase: quizEstado.falladas guarda
+  // indices posicionales que no significan nada en otra clase, y no limpiarla
+  // hace que "practicar falladas" practique preguntas nunca falladas.
+  resetQuizEstado();
+  resetFlashcardEstado();
   await renderDetalle();
   showView('clase');
 }
@@ -1401,11 +1419,16 @@ function studyStatusName(item) {
   return status === 'weak' ? 'débil' : status === 'new' ? 'nueva' : 'pendiente';
 }
 function estudioTieneMaterial(rec) {
-  return Boolean(rec && Array.isArray(rec.flashcards) && rec.flashcards.length ||
-    Array.isArray(rec.quiz) && rec.quiz.length ||
-    Array.isArray(rec.preguntas_examen) && rec.preguntas_examen.length ||
-    Array.isArray(rec.completar_huecos) && rec.completar_huecos.length ||
-    Array.isArray(rec.respuestas_cortas) && rec.respuestas_cortas.length);
+  // Guarda explicita: por precedencia de && sobre ||, leer rec.quiz sin
+  // comprobar rec primero lanzaria TypeError con un registro nulo.
+  if (!rec || typeof rec !== 'object') return false;
+  return Boolean(
+    (Array.isArray(rec.flashcards) && rec.flashcards.length) ||
+    (Array.isArray(rec.quiz) && rec.quiz.length) ||
+    (Array.isArray(rec.preguntas_examen) && rec.preguntas_examen.length) ||
+    (Array.isArray(rec.completar_huecos) && rec.completar_huecos.length) ||
+    (Array.isArray(rec.respuestas_cortas) && rec.respuestas_cortas.length)
+  );
 }
 async function registrosEstudio() {
   const recs = await dbAll();
@@ -1498,7 +1521,7 @@ async function startStudySession(mode) {
   }
   const queue = core.buildStudyQueue(recs, { now: Date.now(), mode: studyMode, limit: STUDY_MAX_ACTIVITIES });
   if (!queue.length) { await renderStudyDashboard(); toast('No hay actividades para este modo.', 'error'); return; }
-  studySession = { queue, index: 0, answered: 0, correct: 0, answers: Array(queue.length).fill(false), startedAt: Date.now(), pendingGrade: null, completed: false };
+  studySession = { queue, index: 0, answered: 0, correct: 0, answers: Array(queue.length).fill(false), startedAt: Date.now(), pendingGrade: null, completed: false, mode: studyMode };
   const panel = $('#study-session-panel');
   if (panel) panel.hidden = false;
   renderStudyItem();
@@ -1647,7 +1670,7 @@ async function finishStudySession() {
     const rec = await dbGet(recordId);
     if (!rec) continue;
     rec.studySessions = Array.isArray(rec.studySessions) ? rec.studySessions : [];
-    rec.studySessions.push({ id: 's' + Date.now() + '-' + recordId, startedAt: new Date(session.startedAt).toISOString(), finishedAt: new Date().toISOString(), mode: studyMode, answered: session.answered, correct: session.correct, total: count, completed: true });
+    rec.studySessions.push({ id: 's' + Date.now() + '-' + recordId, startedAt: new Date(session.startedAt).toISOString(), finishedAt: new Date().toISOString(), mode: session.mode || studyMode, answered: session.answered, correct: session.correct, total: count, completed: true });
     await dbPut(rec);
   }
   session.completed = true;

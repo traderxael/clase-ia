@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "description": "Graba tus clases, obtén transcripción, resúmenes, notas de estudio, quiz y flashcards con IA. PWA offline-first.",
   "scripts": {
-    "test": "node --test tests/api-contract.test.mjs tests/static-integrity.test.cjs tests/study-core.test.cjs tests/study-session-race.test.cjs tests/study-workbench-ui.test.cjs tests/web-security.test.cjs",
+    "test": "node --test tests/api-contract.test.mjs tests/static-integrity.test.cjs tests/study-core-regressions.test.cjs tests/study-core.test.cjs tests/study-session-race.test.cjs tests/study-workbench-ui.test.cjs tests/transcription-checkpoint.test.cjs tests/web-security.test.cjs",
     "check": "npm test && node --check app.js && node --check study-core.js && node --check sw.js && node --check api/estudiar.js && node --check api/transcribe.js",
     "login": "vercel login",
     "dev": "vercel dev",
