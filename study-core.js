@@ -90,6 +90,19 @@
     return result === null ? null : new Date(result).toISOString();
   }
 
+  function isMissingAnswer(value) {
+    const normalized = normalizedText(value);
+    if (!normalized) return true;
+    return [
+      'sin respuesta modelo incluida',
+      'sin respuesta',
+      'respuesta no incluida',
+      'no incluida',
+      'n/a',
+      'sin respuesta del modelo'
+    ].includes(normalized);
+  }
+
   function firstText() {
     for (let index = 0; index < arguments.length; index += 1) {
       const result = text(arguments[index]);
@@ -312,12 +325,20 @@
     array(material.quiz).forEach(function addQuiz(question, position) {
       if (!isObject(question)) return;
       const prompt = firstText(question.pregunta, question.prompt, question.question);
-      const options = array(question.opciones || question.options).filter(function validOption(option) {
-        return option !== null && option !== undefined && text(option) !== '';
+      // Resolver el indice de la correcta sobre el array ORIGINAL y luego
+      // mapearlo al array filtrado; si no, una opcion vacia anterior la desplaza.
+      const rawOptions = array(question.opciones || question.options);
+      const keepRawIndexes = [];
+      const correctIndex = answerIndex(question, rawOptions);
+      const options = rawOptions.filter(function validOption(option, rawIndex) {
+        if (option === null || option === undefined || text(option) === '') return false;
+        keepRawIndexes.push(rawIndex);
+        return true;
       });
       if (!prompt || options.length < 2) return;
       const mode = quizMode(question, options);
-      const answer = answerIndex(question, options);
+      // Traducir el indice original al indice ya filtrado.
+      const answer = keepRawIndexes.indexOf(correctIndex);
       if (answer < 0) return;
       items.push(makeItem(recordId, mode, {
         now: currentTime,
@@ -338,12 +359,17 @@
     examQuestions.concat(shortAnswers).forEach(function addShortAnswer(question, position) {
       if (isObject(question)) {
         const prompt = firstText(question.pregunta, question.prompt, question.question, question.termino);
-        const answer = firstText(question.respuesta, question.answer, question.definicion, question.definition);
+        let answer = firstText(question.respuesta, question.answer, question.definicion, question.definition);
         if (!prompt) return;
+        // El contrato inyecta este texto cuando el modelo no dio respuesta:
+        // no es una respuesta real, hay que degradarla a autoevaluacion.
+        const respuestaAusente = !answer || isMissingAnswer(answer);
+        if (respuestaAusente) answer = '';
         items.push(makeItem(recordId, 'short-answer', {
           now: currentTime,
           prompt: prompt,
           answer: answer,
+          answerMissing: respuestaAusente,
           concept: firstText(question.concepto, question.concept, question.tema),
           explanation: firstText(question.explicacion, question.explanation)
         }, position, states, [idForState(recordId, 'short-answer', position)], 'short-answer'));
@@ -383,13 +409,20 @@
   }
 
   function queuePriority(state, now) {
-    if (state.dueAt !== null && state.dueAt <= now) return 0;
-    if (state.status === 'weak') return 1;
-    if (state.status === 'new') return 2;
-    if (state.voluntary) return 3;
-    if (state.dueAt !== null && state.dueAt <= now) return 0;
-    return null;
-  }
+      // Orden de prioridad pedagogica:
+      //  0 = vencida aunque sea debil -> es lo que mas urge
+      //  1 = debil pendiente
+      //  2 = nueva pendiente
+      //  3 = repaso voluntario
+      //  4 = aun no vence
+      const vencido = state.dueAt !== null && state.dueAt <= now;
+      if (vencido && state.status === 'weak') return 0;
+      if (vencido && state.status !== 'new') return 1;
+      if (state.status === 'weak') return 1;
+      if (state.status === 'new') return 2;
+      if (state.voluntary) return 3;
+      return 4;
+    }
 
   function buildStudyQueue(records, options) {
     const limit = normalizeLimit(isObject(options) ? options.limit : null);
@@ -442,10 +475,10 @@
     if (value === true || value === 1) return true;
     if (value === false || value === 0) return false;
     const normalized = normalizedText(value);
-    if (['again', 'hard', 'incorrect', 'incorrecto', 'mal', 'olvidado'].includes(normalized)) return false;
-    if (['hard', 'good', 'easy', 'correct', 'correcto', 'bien', 'facil', 'olvidado'].includes(normalized)) {
-      return ['good', 'easy', 'correct', 'correcto', 'bien', 'facil'].includes(normalized);
-    }
+    // 'hard' es "recordado con dificultad": sigue siendo un acierto.
+    // Solo cuenta como fallo lo que el usuario no recuerda.
+    if (['good', 'easy', 'correct', 'correcto', 'bien', 'facil', 'hard'].includes(normalized)) return true;
+    if (['again', 'incorrect', 'incorrecto', 'mal', 'olvidado'].includes(normalized)) return false;
     return null;
   }
 
@@ -463,6 +496,11 @@
     const mode = normalizeMode(item.mode);
     const answer = item.answer;
     const explanation = firstText(item.explanation, item.feedback);
+    // Si el material no trae respuesta real, no se puede comparar nada:
+    // hay que pedirle al usuario que se autoevalue.
+    if (item.answerMissing === true || isMissingAnswer(answer)) {
+      return gradeResult(null, 0, true, explanation || 'No hay respuesta de referencia: evalúate explícitamente.');
+    }
     const assessed = selfAssessment(response);
     if (assessed !== null) {
       const assessedFeedback = explanation || 'Respuesta correcta: ' + text(answer);
