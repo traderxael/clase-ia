@@ -76,3 +76,20 @@ npm run check
 ## Estado de la entrega
 
 Esta modificación cubre la documentación honesta, los comandos reproducibles y las pruebas de integridad estática. Las capacidades de UI descritas arriba deben verificarse también en el navegador con la rama/payload que se entregue; la prueba estática no sustituye una sesión manual ni la validación visual en dispositivos.
+
+
+## Plan de estudio (`study-plan.js`)
+
+Además del espacio **Estudiar** de este repositorio, la app incluye un plan
+académico por materias, pensado para 4° medio:
+
+- **Materias y guía**: guía de conceptos por materia, con progreso y estado.
+- **Horario**: bloques horarios con materia, profesor y observaciones.
+- **Escuchar**: seguimiento de minutos escuchados, vocabulario y repeticiones.
+- **Exportar**: paquete ZIP con el plan, materias, horario y clases, apto para
+  entregar el trabajo a otra IA.
+
+El plan usa `localStorage` (`claselab_study_plan_v1`) y las clases del
+IndexedDB. El espacio **Estudiar** usa el núcleo `study-core.js` con SRS.
+Son capas complementarias: el plan organiza el trabajo, Estudiar ejecuta el
+repaso espaciado.
