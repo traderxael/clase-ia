@@ -790,6 +790,7 @@ async function abrirClase(id) {
   // hace que "practicar falladas" practique preguntas nunca falladas.
   resetQuizEstado();
   resetFlashcardEstado();
+  poblarSelectorPlantilla();
   await renderDetalle();
   showView('clase');
 }
@@ -866,7 +867,12 @@ function iniciarSegmentoPlayer() {
     if (player.audio._url) URL.revokeObjectURL(player.audio._url);
   }
   const url = URL.createObjectURL(rec.segmentos[player.idx]);
-  const a = new Audio(url);
+  // Audio y video comparten la misma API de reproduccion; se elige el elemento
+  // segun el mime del registro para que un video no se intente como audio.
+  const a = esVideo(rec.mime)
+    ? Object.assign(document.createElement('video'), { playsInline: true, preload: 'metadata' })
+    : new Audio();
+  a.src = url;
   a._url = url;
   a.playbackRate = player.velocidad;
   a.ontimeupdate = updatePlayerFill;
@@ -885,7 +891,7 @@ function iniciarSegmentoPlayer() {
   player.audio = a;
   if (player.activo) {
     a.play().catch(() => {
-      toast('No se pudo reproducir el audio.', 'error');
+      toast(esVideo(rec.mime) ? 'No se pudo reproducir el video.' : 'No se pudo reproducir el audio.', 'error');
       terminarPlayer();
     });
   }
@@ -998,22 +1004,45 @@ async function borrarSegmentoActual() {
 }
 
 /* ── Importar audio existente ── */
+/* ── Notas de video ──
+   Una clase puede traer un video en vez de audio. El registro guarda el mime,
+   asi que el reproductor decide si usar <video> o <audio> sin adivinar por la
+   extension (que puede venir mintiendo). */
+function esVideo(mime) {
+  return typeof mime === 'string' && /^video\//i.test(mime.trim());
+}
+function playerHTML(rec, src) {
+  const url = esc(src || '');
+  if (esVideo(rec && rec.mime)) {
+    return `<video class="player-video" controls playsinline preload="metadata" src="${url}"></video>`;
+  }
+  return `<audio class="player-audio" controls preload="metadata" src="${url}"></audio>`;
+}
+
 async function importarAudio(input) {
   const f = input.files && input.files[0];
   input.value = '';
   if (!f) return;
-  if (f.size > 24 * 1024 * 1024) {
-    toast('El archivo supera 24 MB. Para audios largos, graba desde la app (se divide solo).', 'error');
+  const esArchivoVideo = typeof f.type === 'string' && /^video\//i.test(f.type);
+  // Los videos pesan mucho mas que un audio: limite mayor, pero acotado.
+  const limite = esArchivoVideo ? 120 * 1024 * 1024 : 24 * 1024 * 1024;
+  if (f.size > limite) {
+    toast(esArchivoVideo
+      ? 'El video supera 120 MB. Exporta uno mas liviano.'
+      : 'El archivo supera 24 MB. Para audios largos, graba desde la app (se divide solo).', 'error');
     return;
   }
-  const ext = ((f.name.split('.').pop()) || 'webm').toLowerCase().replace(/[^a-z0-9]/g, '') || 'webm';
+  const ext = ((f.name.split('.').pop()) || (esArchivoVideo ? 'mp4' : 'webm')).toLowerCase().replace(/[^a-z0-9]/g, '')
+    || (esArchivoVideo ? 'mp4' : 'webm');
   const dur = await new Promise((res) => {
-    const a = document.createElement('audio');
-    a.preload = 'metadata';
-    a.onloadedmetadata = () => res(a.duration && isFinite(a.duration) ? a.duration * 1000 : 0);
-    a.onerror = () => res(0);
-    a.src = URL.createObjectURL(f);
-    setTimeout(() => res(0), 5000);
+    // La duracion se lee con el elemento correcto: un <audio> no la da de un mp4.
+    const el = document.createElement(esArchivoVideo ? 'video' : 'audio');
+    el.preload = 'metadata';
+    el.onloadedmetadata = () => res(el.duration && isFinite(el.duration) ? el.duration * 1000 : 0);
+    el.onerror = () => res(0);
+    const objUrl = URL.createObjectURL(f);
+    el.src = objUrl;
+    setTimeout(() => { try { URL.revokeObjectURL(objUrl); } catch (e) {} res(0); }, 5000);
   });
   const rec = baseRec({
     id: 'c' + Date.now(),
@@ -1212,7 +1241,14 @@ async function generarEstudio() {
     const r = await fetch('/api/estudiar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-groq-key': getKey() },
-      body: JSON.stringify({ transcripcion: texto, tema: ($('#tema-input') ? $('#tema-input').value.trim() : ''), materia: rec.materia || '', idioma: rec.idioma || '' })
+      body: JSON.stringify({
+        transcripcion: texto,
+        tema: ($('#tema-input') ? $('#tema-input').value.trim() : ''),
+        materia: rec.materia || '',
+        idioma: rec.idioma || '',
+        plantilla: plantillaSeleccionada,
+        instruccion_plantilla: construirInstruccionPlantilla(plantillaSeleccionada)
+      })
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'Error al generar el estudio');
@@ -1417,6 +1453,64 @@ function reiniciarMazo() {
   const rec = currentRec;
   if (rec) { rec.dominio = rec.dominio || {}; rec.dominio.tarjetasSabidas = []; dbPut(rec); }
   pintarFlashcard();
+}
+
+/* ── Plantillas de resumen ──
+   Cada plantilla inyecta una instrucción distinta en el prompt para que el
+   modelo adapte el formato del resumen a la situacion de uso. Sin plantilla
+   seleccionada el resumen sale igual que antes. */
+const STUDY_PLANTILLAS = {
+  clase: {
+    etiqueta: 'Clase magistral',
+    icono: '🎓',
+    instruccion: 'Redacta el resumen como apuntes de clase magistral: explica cada concepto con ejemplos, marca las definiciones que hay que memorizar y destaca las fórmulas, fechas o datos exactos que aparecerán en un examen.'
+  },
+  venta: {
+    etiqueta: 'Oportunidad de venta',
+    icono: '💼',
+    instruccion: 'Redacta el resumen como análisis comercial: problema que solve el cliente, beneficios cuantificables, objeciones probables con su respuesta, y señales de intención de compra. Usa datos concretos, no adjetivos.'
+  },
+  investigacion: {
+    etiqueta: 'Investigación a fondo',
+    icono: '🔬',
+    instruccion: 'Redacta el resumen como informe de investigación: hipótesis, evidencia disponible, metodologias mencionadas, resultados, y qué queda sin demostrar. Señala claramente lo que es opinion y lo que es dato.'
+  },
+  equipo: {
+    etiqueta: 'Actualización de equipo',
+    icono: '👥',
+    instruccion: 'Redacta el resumen como actualización para el equipo: qué se decidiu, qué quedó pendiente, quién quedó a cargo de cada cosa, y qué bloquea a quién. Prioriza acciones sobre explicaciones.'
+  },
+  examen: {
+    etiqueta: 'Repaso de examen',
+    icono: '🎯',
+    instruccion: 'Redacta el resumen como material de repaso intensivo: lista de conceptos que deben saberse, preguntas frecuentes con su respuesta, errores típicos, y los datos exactos que hay que memorizar.'
+  }
+};
+let plantillaSeleccionada = '';
+
+function poblarSelectorPlantilla() {
+  const sel = $('#plantilla-select');
+  if (!sel || sel.dataset.poblado) return;
+  const frag = document.createDocumentFragment();
+  for (const [clave, t] of Object.entries(STUDY_PLANTILLAS)) {
+    const opt = document.createElement('option');
+    opt.value = clave;
+    opt.textContent = `${t.icono} ${t.etiqueta}`;
+    frag.appendChild(opt);
+  }
+  sel.appendChild(frag);
+  sel.dataset.poblado = '1';
+}
+
+function setPlantilla(clave) {
+  plantillaSeleccionada = STUDY_PLANTILLAS[clave] ? clave : '';
+  const sel = $('#plantilla-select');
+  if (sel && sel.value !== plantillaSeleccionada) sel.value = plantillaSeleccionada;
+}
+
+function construirInstruccionPlantilla(clave) {
+  const t = STUDY_PLANTILLAS[clave];
+  return t && t.instruccion ? t.instruccion : '';
 }
 
 /* ── Study Workbench: cola, modos, feedback y persistencia ── */

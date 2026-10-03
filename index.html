@@ -119,8 +119,8 @@
       </div>
       <div class="search-row">
         <input id="buscar-input" type="search" placeholder="🔍 Buscar clase…" oninput="renderLista()" />
-        <button class="icon-btn" onclick="document.getElementById('import-input').click()" title="Importar audio" aria-label="Importar audio">📥</button>
-        <input id="import-input" type="file" accept="audio/*" hidden onchange="importarAudio(this)" />
+        <button class="icon-btn" onclick="document.getElementById('import-input').click()" title="Importar audio o video" aria-label="Importar audio o video">📥</button>
+        <input id="import-input" type="file" accept="audio/*,video/*" hidden onchange="importarAudio(this)" />
       </div>
       <div class="chips-filtro" id="chips-filtro"></div>
       <div id="lista-clases" class="lista"></div>
@@ -174,6 +174,12 @@
         <div class="campos-detalle">
           <input id="tema-input" type="text" placeholder="Enfoque opcional: p. ej. 'solo el capítulo 3'" />
           <input id="materia-input" type="text" placeholder="📁 Materia (ej. Historia)" onchange="guardarMateria(this.value)" />
+        </div>
+        <div class="plantilla-fila">
+          <label for="plantilla-select">Formato del resumen</label>
+          <select id="plantilla-select" onchange="setPlantilla(this.value)">
+            <option value="">Sin plantilla (resumen general)</option>
+          </select>
         </div>
       </div>
 

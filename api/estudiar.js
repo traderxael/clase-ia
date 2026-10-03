@@ -93,7 +93,7 @@ function askForValidJson(key, messages, raw) {
   ], { response_format: { type: 'json_object' }, temperature: 0.2 });
 }
 
-async function generateStudyFromText(key, text, contextPrefix) {
+async function generateStudyFromText(key, text, contextPrefix, templateHint = '') {
   const fragments = splitTranscript(text, GENERATE_CHUNK_CHARS);
   if (fragments.length > MAX_GENERATE_BATCHES) {
     throw messageError(
@@ -104,7 +104,7 @@ async function generateStudyFromText(key, text, contextPrefix) {
 
   const messages = [
     { role: 'system', content: SYSTEM },
-    { role: 'user', content: `${contextPrefix}Transcripción de la clase completa (${fragments.length} lote(s), sin omisiones):\n\n${fragments.join('\n\n--- LOTE ---\n\n')}` }
+    { role: 'user', content: `${contextPrefix}${templateHint}Transcripción de la clase completa (${fragments.length} lote(s), sin omisiones):\n\n${fragments.join('\n\n--- LOTE ---\n\n')}` }
   ];
   let raw = await groqChat(key, messages, { response_format: { type: 'json_object' } });
   let study = parseJsonRobusto(raw);
@@ -138,6 +138,15 @@ export default async function handler(req, res) {
     const materia = boundedText(body.materia, MAX_METADATA_CHARS);
     const idioma = boundedText(body.idioma, 40);
     const modo = body.modo === 'condensar' ? 'condensar' : 'generar';
+    // Plantilla de resumen: el cliente manda el nombre y la instruccion ya
+    // construida. Se acotan ambas y se descartan si el nombre no esta en la
+    // lista blanca, para que el prompt no pueda inyectarse desde el cliente.
+    const PLANTILLAS_PERMITIDAS = new Set(['clase', 'venta', 'investigacion', 'equipo', 'examen']);
+    const plantillaPedida = boundedText(body.plantilla, 32);
+    const plantillaValida = PLANTILLAS_PERMITIDAS.has(plantillaPedida) ? plantillaPedida : '';
+    const instruccionPlantilla = plantillaValida
+      ? boundedText(body.instruccion_plantilla, 600)
+      : '';
 
     if (!transcripcion) {
       return res.status(400).json({ error: 'La transcripción es demasiado corta o está vacía' });
@@ -169,8 +178,12 @@ export default async function handler(req, res) {
     if (materia) context.push(`Materia: ${materia}`);
     if (tema) context.push(`Tema o enfoque prioritario: ${tema}`);
     const contextPrefix = context.length ? `${context.join('\n')}\n\n` : '';
+    // La plantilla solo llega al prompt si el nombre esta en la lista blanca.
+    const templateHint = instruccionPlantilla
+      ? `Formato de resumen solicitado (${plantillaValida}): ${instruccionPlantilla}\n\n`
+      : '';
     const batchesTotal = splitTranscript(transcripcion, GENERATE_CHUNK_CHARS).length;
-    const study = await generateStudyFromText(key, transcripcion, contextPrefix);
+    const study = await generateStudyFromText(key, transcripcion, contextPrefix, templateHint);
 
     return res.status(200).json({
       ...validateStudyOrThrow(study),
