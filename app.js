@@ -10,9 +10,6 @@ let claseAbiertaId = null;
 let currentRec = null;
 let currentTab = 'transcripcion';
 let ocupadoIA = false;
-let tutorSesion = null;
-let tutorRecognition = null;
-let tutorOcupado = false;
 let screenWake = null;
 let deferredPrompt = null;
 
@@ -163,7 +160,6 @@ function dbAll() {
     const req = db.transaction('grabaciones', 'readonly').objectStore('grabaciones').getAll();
     req.onsuccess = () => resolve((req.result || []).filter((r) => r && r.id !== '__draft__' && /^[A-Za-z0-9_-]{1,100}$/.test(String(r.id))).map((r) => baseRec(Object.assign({}, r, {
       segmentos: Array.isArray(r.segmentos) ? r.segmentos : [],
-      transcripcionSegmentos: Array.isArray(r.transcripcionSegmentos) ? r.transcripcionSegmentos : [],
       marcas: Array.isArray(r.marcas) ? r.marcas : [],
       puntos_clave: Array.isArray(r.puntos_clave) ? r.puntos_clave : [],
       conceptos: Array.isArray(r.conceptos) ? r.conceptos : [],
@@ -198,7 +194,7 @@ function dbDel(id) {
 }
 function baseRec(extra) {
   return Object.assign({
-    transcripcion: '', transcripcionSegmentos: [], idioma: '',
+    transcripcion: '', idioma: '',
     resumen: '', puntos_clave: [], conceptos: [], notas_md: '',
     quiz: [], flashcards: [], preguntas_examen: [], errores_comunes: [],
     materia: '', materiaId: '', favorito: false, marcas: [],
@@ -610,14 +606,6 @@ async function abrirClase(id) {
 async function renderDetalle() {
   const rec = await dbGet(claseAbiertaId);
   if (!rec) { showView('clases'); return; }
-  if (currentRec && currentRec.id !== rec.id) {
-    tutorSesion = null;
-    detenerDictadoTutor();
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    if ($('#tutor-pregunta-box')) $('#tutor-pregunta-box').hidden = true;
-    if ($('#tutor-feedback')) $('#tutor-feedback').innerHTML = '';
-    if ($('#buscar-recurso-input')) $('#buscar-recurso-input').value = '';
-  }
   currentRec = rec;
   terminarPlayer();
   const resume = rec.escucha && rec.escucha.ultimaPosicion;
@@ -796,18 +784,7 @@ async function borrarSegmentoActual() {
   const n = player.idx + 1;
   if (!confirm(`¿Eliminar el segmento ${n} de ${rec.segmentos.length}?`)) return;
   const borrado = player.idx;
-  const segmentosAntes = rec.segmentos.length;
   rec.segmentos.splice(borrado, 1);
-  if (Array.isArray(rec.transcripcionSegmentos) && rec.transcripcionSegmentos.length === segmentosAntes) {
-    rec.transcripcionSegmentos.splice(borrado, 1);
-    rec.transcripcionSegmentos = rec.transcripcionSegmentos.map((s, i) => Object.assign({}, s, { segmento: i }));
-    rec.transcripcion = rec.transcripcionSegmentos.map((s) => s.texto).filter(Boolean).join('\n\n');
-    rec.resumen = ''; rec.puntos_clave = []; rec.conceptos = []; rec.notas_md = '';
-    rec.quiz = []; rec.flashcards = []; rec.preguntas_examen = []; rec.errores_comunes = [];
-    rec.dominio = { quizMejor: null, quizHistorial: [], tarjetasSabidas: [] };
-    rec.estado = rec.transcripcion ? 'transcrita' : 'grabada';
-    tutorSesion = null;
-  }
   rec.marcas = (rec.marcas || []).map((m) => {
     if (m.seg - 1 > borrado) return Object.assign({}, m, { seg: m.seg - 1 });
     if (m.seg - 1 === borrado) return null;
@@ -861,18 +838,8 @@ async function importarAudio(input) {
 /* ── Tabs ── */
 function setTab(t) {
   currentTab = t;
-  const tabs = $$('#tabs .tab');
-  tabs.forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+  $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
   $$('.tab-pane').forEach((p) => { p.hidden = p.id !== 'tab-' + t; });
-  const nav = $('#tabs');
-  const activa = tabs.find((b) => b.dataset.tab === t);
-  if (nav && activa) {
-    const navRect = nav.getBoundingClientRect();
-    const tabRect = activa.getBoundingClientRect();
-    const margen = 8;
-    if (tabRect.left < navRect.left + margen) nav.scrollBy({ left: tabRect.left - navRect.left - margen, behavior: 'smooth' });
-    else if (tabRect.right > navRect.right - margen) nav.scrollBy({ left: tabRect.right - navRect.right + margen, behavior: 'smooth' });
-  }
   renderTab(t);
 }
 
@@ -903,9 +870,6 @@ function renderTab(t) {
   } else if (t === 'tarjetas') {
     $('#quiz-controles').hidden = true;
     renderFlashcards();
-  } else if (t === 'tutor') {
-    $('#quiz-controles').hidden = true;
-    renderTutor();
   }
 }
 
@@ -951,314 +915,18 @@ function moverBusqueda(dir) {
   renderTranscripcion();
 }
 
-/* ── Tutor oral y recursos web ── */
-function segmentosTutor(rec) {
-  const partes = Array.isArray(rec && rec.transcripcionSegmentos) ? rec.transcripcionSegmentos : [];
-  const listas = partes.map((s, i) => ({
-    audioIndex: Number.isInteger(Number(s.segmento)) ? Number(s.segmento) : i,
-    texto: String(s.texto || '').trim(),
-    etiqueta: `Segmento ${i + 1}`
-  })).filter((s) => s.texto);
-  return listas.length ? listas : (rec && rec.transcripcion ? [{ audioIndex: null, texto: rec.transcripcion, etiqueta: 'Clase completa' }] : []);
-}
-
-function renderTutor() {
-  const rec = currentRec;
-  const select = $('#tutor-segmento');
-  if (!rec || !select) return;
-  const partes = segmentosTutor(rec);
-  const previo = select.value;
-  select.innerHTML = partes.length
-    ? partes.map((s, i) => `<option value="${i}">${esc(s.etiqueta)} · ${esc(s.texto.slice(0, 72))}${s.texto.length > 72 ? '…' : ''}</option>`).join('')
-    : '<option value="">Transcribe la clase para comenzar</option>';
-  select.disabled = partes.length < 2;
-  if (partes[Number(previo)]) select.value = previo;
-  const inputTema = $('#buscar-recurso-input');
-  if (inputTema && !inputTema.value.trim()) inputTema.value = rec.materia || rec.titulo || '';
-  const btn = $('#btn-tutor-pregunta');
-  if (btn) btn.disabled = !partes.length || tutorOcupado;
-  if (!partes.length) setTutorStatus('listo', 'Tu tutor está listo', 'Primero transcribe esta clase para practicar con su contenido.');
-  else if (!tutorSesion || tutorSesion.claseId !== rec.id) setTutorStatus('listo', 'Tu tutor está listo', 'Elige un fragmento y practica en voz alta o por texto.');
-  if (tutorSesion && tutorSesion.claseId === rec.id) {
-    $('#tutor-pregunta-box').hidden = false;
-    $('#tutor-pregunta-texto').textContent = tutorSesion.pregunta;
-    if (tutorSesion.feedback) renderTutorFeedback(tutorSesion.feedback);
-  }
-}
-
-function setTutorStatus(state, title, text) {
-  const box = $('#tutor-status');
-  if (box) box.dataset.state = state;
-  const heading = $('#tutor-status-titulo');
-  const detail = $('#tutor-status-texto');
-  if (heading) heading.textContent = title;
-  if (detail) detail.textContent = text;
-}
-
-function cambiarSegmentoTutor() {
-  detenerDictadoTutor();
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-  tutorSesion = null;
-  $('#tutor-pregunta-box').hidden = true;
-  $('#tutor-feedback').innerHTML = '';
-  setTutorStatus('listo', 'Fragmento actualizado', 'Inicia una nueva pregunta para este fragmento.');
-}
-
-function detenerDictadoTutor() {
-  if (!tutorRecognition) return;
-  const reconocimiento = tutorRecognition;
-  tutorRecognition = null;
-  reconocimiento.onend = reconocimiento.onerror = reconocimiento.onresult = null;
-  try { reconocimiento.abort(); } catch {}
-}
-
-function idiomaTutor() {
-  const idioma = String(currentRec && currentRec.idioma || '').toLowerCase();
-  return idioma.startsWith('en') || idioma === 'english' ? 'en-US' : 'es-CL';
-}
-
-function hablarTutor(texto, despues) {
-  const leer = $('#tutor-leer');
-  if (!leer || !leer.checked || !('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return;
-  window.speechSynthesis.cancel();
-  const frase = new SpeechSynthesisUtterance(String(texto || '').slice(0, 1600));
-  frase.lang = idiomaTutor();
-  frase.rate = 0.96;
-  frase.onstart = () => setTutorStatus('hablando', 'El tutor está hablando', 'Puedes seguir la pregunta o leerla en pantalla.');
-  frase.onend = frase.onerror = () => {
-    if (typeof despues === 'function') despues();
-    else setTutorStatus('listo', 'Feedback listo', 'Revisa qué explicaste bien y qué conviene repasar.');
-  };
-  window.speechSynthesis.speak(frase);
-}
-
-async function solicitarTutor(datos) {
-  const respuesta = await fetch('/api/estudiar', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-groq-key': getKey() },
-    body: JSON.stringify(Object.assign({ modo: 'tutor' }, datos))
-  });
-  const contenido = await respuesta.json().catch(() => ({}));
-  if (!respuesta.ok) throw new Error(contenido.error || 'No se pudo conectar con el tutor.');
-  return contenido;
-}
-
-async function iniciarExamenOral() {
-  if (tutorOcupado || !currentRec) return;
-  const claseId = currentRec.id;
-  const partes = segmentosTutor(currentRec);
-  const parte = partes[Number($('#tutor-segmento').value)] || partes[0];
-  if (!parte || parte.texto.length < 20) { toast('Este fragmento es demasiado corto para crear una pregunta.', 'error'); return; }
-  tutorOcupado = true;
-  $('#btn-tutor-pregunta').disabled = true;
-  tutorSesion = null;
-  $('#tutor-pregunta-box').hidden = true;
-  $('#tutor-feedback').innerHTML = '';
-  setTutorStatus('pensando', 'Preparando el examen', 'El tutor está creando una pregunta basada en este fragmento…');
-  try {
-    const personalidad = $('#tutor-personalidad').value;
-    const resultado = await solicitarTutor({ transcripcion: parte.texto, accion: 'pregunta', personalidad });
-    if (!currentRec || currentRec.id !== claseId) return;
-    if (!resultado.pregunta) throw new Error('El tutor no devolvió una pregunta válida.');
-    tutorSesion = { claseId, pregunta: String(resultado.pregunta), personalidad, segmento: parte.etiqueta, audioIndex: parte.audioIndex, texto: parte.texto, feedback: null };
-    $('#tutor-pregunta-box').hidden = false;
-    $('#tutor-pregunta-texto').textContent = tutorSesion.pregunta;
-    $('#tutor-respuesta').value = '';
-    $('#tutor-respuesta').focus();
-    setTutorStatus('listo', 'Tu turno', 'Escucha la pregunta y explica tu respuesta con tus palabras.');
-    hablarTutor(tutorSesion.pregunta, () => setTutorStatus('listo', 'Tu turno', 'Responde por texto o pulsa “Dictar” para usar tu voz.'));
-  } catch (e) {
-    if (currentRec && currentRec.id === claseId) {
-      setTutorStatus('listo', 'No pudimos crear la pregunta', 'Comprueba tu conexión y vuelve a intentarlo.');
-      toast(String(e.message || e), 'error');
-    }
-  } finally {
-    tutorOcupado = false;
-    if ($('#btn-tutor-pregunta')) $('#btn-tutor-pregunta').disabled = !segmentosTutor(currentRec).length;
-  }
-}
-
-function dictarRespuestaTutor() {
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) { toast('El dictado no está disponible en este navegador; puedes responder escribiendo.', 'error'); return; }
-  if (!tutorSesion) { toast('Primero inicia una pregunta oral.', 'error'); return; }
-  if (tutorRecognition) return;
-  const sesion = tutorSesion;
-  const claseId = sesion.claseId;
-  const sigueActiva = () => currentRec && currentRec.id === claseId && tutorSesion === sesion;
-  try {
-    const recognition = new Recognition();
-    tutorRecognition = recognition;
-    recognition.lang = idiomaTutor();
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.onstart = () => {
-      if (sigueActiva()) {
-        $('#btn-tutor-dictar').disabled = true;
-        $('#btn-tutor-enviar').disabled = true;
-        setTutorStatus('escuchando', 'Te estoy escuchando', 'Habla con claridad; puedes corregir el texto antes de enviarlo.');
-      }
-    };
-    recognition.onresult = (event) => {
-      if (!sigueActiva()) return;
-      const dictado = event.results && event.results[0] && event.results[0][0] ? event.results[0][0].transcript : '';
-      const input = $('#tutor-respuesta');
-      if (dictado && input) input.value = [input.value.trim(), dictado.trim()].filter(Boolean).join(' ');
-    };
-    recognition.onerror = (event) => {
-      if (tutorRecognition === recognition) tutorRecognition = null;
-      if (sigueActiva()) { $('#btn-tutor-dictar').disabled = false; $('#btn-tutor-enviar').disabled = false; }
-      if (event.error !== 'no-speech' && event.error !== 'aborted') toast('No se pudo usar el micrófono; responde por texto.', 'error');
-      if (sigueActiva()) setTutorStatus('listo', 'Tu turno', 'Responde por texto o vuelve a intentar el dictado.');
-    };
-    recognition.onend = () => {
-      if (tutorRecognition === recognition) tutorRecognition = null;
-      if (sigueActiva()) {
-        $('#btn-tutor-dictar').disabled = false;
-        $('#btn-tutor-enviar').disabled = false;
-        setTutorStatus('listo', 'Tu turno', 'Puedes revisar el dictado y enviarlo para recibir feedback.');
-      }
-    };
-    recognition.start();
-  } catch (e) {
-    tutorRecognition = null;
-    $('#btn-tutor-dictar').disabled = false;
-    $('#btn-tutor-enviar').disabled = false;
-    toast('No se pudo iniciar el dictado; puedes responder escribiendo.', 'error');
-    setTutorStatus('listo', 'Tu turno', 'Responde por texto o vuelve a intentar el dictado.');
-  }
-}
-
-function listaFeedback(titulo, items, clase) {
-  const valores = Array.isArray(items) ? items.filter(Boolean).slice(0, 5) : [];
-  return `<section class="tutor-feedback-section ${clase || ''}"><h4>${titulo}</h4>${valores.length ? `<ul>${valores.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="muted">Sin observaciones.</p>'}</section>`;
-}
-
-function renderTutorFeedback(feedback) {
-  const cont = $('#tutor-feedback');
-  if (!cont || !tutorSesion) return;
-  const score = Math.max(0, Math.min(100, Number(feedback.calificacion) || 0));
-  cont.innerHTML = `<div class="tutor-feedback-card">
-    <div class="tutor-score-row"><div><span class="tutor-kicker">RESULTADO DEL REPASO</span><strong class="tutor-score">${score}<small>%</small></strong></div><span class="tutor-evidence">${esc(tutorSesion.segmento)}</span></div>
-    <div class="tutor-feedback-grid">${listaFeedback('Fortalezas', feedback.fortalezas, 'positivo')}${listaFeedback('Para mejorar', feedback.mejorar, 'mejora')}</div>
-    ${listaFeedback('Enfócate en', feedback.enfocate_en, 'enfoque')}
-    ${feedback.respuesta_modelo ? `<div class="tutor-model-answer"><h4>Una respuesta más completa</h4><p>${esc(feedback.respuesta_modelo)}</p></div>` : ''}
-    ${Number.isInteger(tutorSesion.audioIndex) && currentRec && currentRec.segmentos[tutorSesion.audioIndex] ? '<button class="btn mini ghost" onclick="irASegmentoTutor()">▶️ Escuchar este fragmento</button>' : ''}
-  </div>`;
-}
-
-async function evaluarRespuestaTutor() {
-  if (tutorOcupado || !tutorSesion || !currentRec || tutorSesion.claseId !== currentRec.id) return;
-  const sesion = tutorSesion;
-  const claseId = currentRec.id;
-  const respuesta = $('#tutor-respuesta').value.trim();
-  if (respuesta.length < 3) { toast('Escribe o dicta una respuesta antes de enviarla.', 'error'); return; }
-  detenerDictadoTutor();
-  tutorOcupado = true;
-  $('#btn-tutor-enviar').disabled = true;
-  $('#btn-tutor-dictar').disabled = true;
-  setTutorStatus('pensando', 'Revisando tu respuesta', 'El tutor la compara con el fragmento de la clase.');
-  try {
-    const resultado = await solicitarTutor({ transcripcion: sesion.texto, accion: 'evaluar', personalidad: sesion.personalidad, pregunta: sesion.pregunta, respuesta });
-    if (!currentRec || currentRec.id !== claseId || tutorSesion !== sesion) return;
-    sesion.feedback = resultado;
-    renderTutorFeedback(resultado);
-    setTutorStatus('listo', 'Feedback listo', 'Revisa qué explicaste bien y qué conviene repasar.');
-    const resumen = `Obtuviste ${Math.max(0, Math.min(100, Number(resultado.calificacion) || 0))} por ciento. ${Array.isArray(resultado.fortalezas) ? resultado.fortalezas.slice(0, 2).join('. ') : ''} ${Array.isArray(resultado.enfocate_en) ? `Enfócate en ${resultado.enfocate_en.slice(0, 2).join(', ')}.` : ''}`;
-    hablarTutor(resumen, () => setTutorStatus('listo', 'Feedback listo', 'Revisa qué explicaste bien y qué conviene repasar.'));
-  } catch (e) {
-    if (currentRec && currentRec.id === claseId && tutorSesion === sesion) {
-      setTutorStatus('listo', 'No pudimos evaluar la respuesta', 'Tu respuesta sigue aquí; puedes volver a enviarla.');
-      toast(String(e.message || e), 'error');
-    }
-  } finally {
-    tutorOcupado = false;
-    const puedeResponder = currentRec && tutorSesion && tutorSesion.claseId === currentRec.id;
-    if ($('#btn-tutor-enviar')) $('#btn-tutor-enviar').disabled = !puedeResponder;
-    if ($('#btn-tutor-dictar')) $('#btn-tutor-dictar').disabled = !puedeResponder;
-  }
-}
-
-function irASegmentoTutor() {
-  if (!tutorSesion || !currentRec || !Number.isInteger(tutorSesion.audioIndex)) return;
-  const index = tutorSesion.audioIndex;
-  if (!currentRec.segmentos[index]) return;
-  player.idx = index;
-  player.pendingSeek = 0;
-  player.activo = true;
-  iniciarSegmentoPlayer();
-}
-
-function urlBusquedaWeb(query, sitio) {
-  const q = encodeURIComponent(String(query || '').trim());
-  if (sitio === 'youtube') return `https://www.youtube.com/results?search_query=${q}`;
-  return `https://www.google.com/search?q=${q}`;
-}
-
-function mostrarRecursos(query, recursos, aviso) {
-  const cont = $('#recursos-resultados');
-  if (!cont) return;
-  const items = (recursos || []).map((item) => {
-    try {
-      const u = new URL(item.url);
-      if (u.protocol !== 'https:' || !(u.hostname === 'wikipedia.org' || u.hostname.endsWith('.wikipedia.org'))) return null;
-      return { titulo: String(item.titulo || ''), descripcion: String(item.descripcion || ''), url: u.href };
-    } catch { return null; }
-  }).filter((x) => x && x.titulo);
-  const links = `<div class="resource-shortcuts"><a href="${urlBusquedaWeb(query, 'google')}" target="_blank" rel="noopener noreferrer">Buscar en Google ↗</a><a href="${urlBusquedaWeb(query, 'youtube')}" target="_blank" rel="noopener noreferrer">Buscar videos en YouTube ↗</a></div>`;
-  cont.innerHTML = `${aviso ? `<p class="muted resource-notice">${esc(aviso)}</p>` : ''}${items.length ? items.map((item) => `<a class="resource-item" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(item.titulo)}</strong>${item.descripcion ? `<span>${esc(item.descripcion)}</span>` : ''}<small>Wikipedia · recurso externo ↗</small></a>`).join('') : '<p class="muted">No encontramos coincidencias en Wikipedia.</p>'}${links}`;
-}
-
-async function buscarRecursosTutor() {
-  const input = $('#buscar-recurso-input');
-  const btn = $('#btn-buscar-recursos');
-  const query = String(input && input.value || '').trim().slice(0, 120);
-  if (query.length < 2) { toast('Escribe un tema de al menos 2 caracteres.', 'error'); return; }
-  btn.disabled = true;
-  btn.textContent = 'Buscando…';
-  setTutorStatus('pensando', 'Buscando recursos', 'La consulta solo contiene el tema que escribiste.');
-  try {
-    const url = `https://es.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(query)}&limit=5&namespace=0&format=json&origin=*`;
-    const response = await fetch(url, { headers: { Accept: 'application/json' } });
-    if (!response.ok) throw new Error('No fue posible consultar Wikipedia.');
-    const data = await response.json();
-    const recursos = (Array.isArray(data[1]) ? data[1] : []).map((titulo, i) => ({ titulo, descripcion: data[2] && data[2][i] || '', url: data[3] && data[3][i] || '' }));
-    mostrarRecursos(query, recursos, recursos.length ? 'Resultados de Wikipedia. Revisa las fuentes y fechas antes de usar esta información.' : 'Sin resultados en Wikipedia; puedes probar otra búsqueda.');
-    setTutorStatus('listo', 'Búsqueda completa', recursos.length ? `Encontramos ${recursos.length} recurso(s) para revisar.` : 'Puedes probar los enlaces de búsqueda alternativos.');
-  } catch (e) {
-    mostrarRecursos(query, [], 'No se pudo consultar Wikipedia ahora; prueba los buscadores alternativos.');
-    setTutorStatus('listo', 'Búsqueda externa no disponible', 'Se conservaron enlaces para buscar el tema en Google o YouTube.');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Buscar';
-  }
-}
-
 /* ── IA: transcripción ── */
 function getKey() { return localStorage.getItem('claselab_key') || ''; }
-
-function resetearTranscripcionFallida(rec) {
-  rec.transcripcion = '';
-  rec.transcripcionSegmentos = [];
-  rec.idioma = '';
-  rec.estado = 'grabada';
-  return rec;
-}
 
 async function transcribirClase() {
   if (ocupadoIA) return;
   const rec = await dbGet(claseAbiertaId);
   if (!rec) return;
   if (!rec.segmentos.length) { toast('No hay audio para transcribir.', 'error'); return; }
-  tutorSesion = null;
-  detenerDictadoTutor();
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-  if ($('#tutor-pregunta-box')) $('#tutor-pregunta-box').hidden = true;
-  if ($('#tutor-feedback')) $('#tutor-feedback').innerHTML = '';
+  if (!getKey()) { toast('Configura tu clave de Groq en Ajustes 🔑', 'error'); showView('ajustes'); return; }
   // Cada ejecución procesa todos los segmentos desde cero. Si un intento previo
   // falló a mitad de camino, limpiar el texto evita duplicarlo al reintentar.
   rec.transcripcion = '';
-  rec.transcripcionSegmentos = [];
   rec.idioma = '';
   rec.estado = 'transcribiendo';
   await dbPut(rec);
@@ -1280,9 +948,7 @@ async function transcribirClase() {
       const r = await fetch('/api/transcribe', { method: 'POST', headers, body: rec.segmentos[i] });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Error al transcribir');
-      const textoSegmento = String(d.texto || '').trim();
-      rec.transcripcionSegmentos.push({ segmento: i, texto: textoSegmento, idioma: d.idioma || '' });
-      rec.transcripcion = rec.transcripcionSegmentos.map((s) => s.texto).filter(Boolean).join('\n\n');
+      rec.transcripcion = (rec.transcripcion ? rec.transcripcion + '\n\n' : '') + (d.texto || '');
       if (d.idioma) rec.idioma = d.idioma;
       rec.estado = 'transcribiendo';
       await dbPut(rec);
@@ -1292,10 +958,6 @@ async function transcribirClase() {
     haptic(30);
     toast('Transcripción completa ✓', 'ok');
   } catch (e) {
-    // El audio original se conserva; elimina el texto parcial y permite reintentar
-    // desde cero sin dejar la clase bloqueada en "transcribiendo".
-    resetearTranscripcionFallida(rec);
-    await dbPut(rec).catch(() => {});
     toast(String(e.message || e), 'error');
   }
   prog.hidden = true; prog.classList.remove('indeterminado');
@@ -1311,6 +973,7 @@ async function generarEstudio() {
   const rec = await dbGet(claseAbiertaId);
   if (!rec) return;
   if (!rec.transcripcion) { toast('Primero transcribe la clase.', 'error'); return; }
+  if (!getKey()) { toast('Configura tu clave de Groq en Ajustes 🔑', 'error'); showView('ajustes'); return; }
   ocupadoIA = true;
   $('#btn-transcribir').disabled = true;
   $('#btn-estudio').disabled = true;

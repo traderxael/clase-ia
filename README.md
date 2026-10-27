@@ -27,19 +27,13 @@ La PWA incluye ahora **Guía**, **Horario** y **Escuchar**. Las materias inicial
 
 El plan inicial está preparado para 4° medio del SEYA Calama, 2026, jornada noche. El horario usa los bloques visibles en la imagen compartida (5, 6, 8, 2, 9) y puede editarse directamente desde la vista Horario si el establecimiento modifica algún bloque. En **Guía → Exportar** se genera un ZIP UTF-8 con `plan-estudios.md`, `materias.json`, `horario.json`, `clases.json`, `manifest.json` y `README-para-otra-IA.md`, listo para subir a Google Drive. No incluye claves API ni copia los audios pesados; el paquete sí indica cuántos segmentos de audio existen.
 
-### Tutor oral y recursos web
-
-En el detalle de una clase, la pestaña **Tutor** permite practicar con preguntas orales basadas en la transcripción, elegir un estilo **paciente**, **socrático** o **exigente** y recibir una evaluación separada en fortalezas, puntos a mejorar y temas para repasar. El texto se guarda por segmento para poder volver al audio relacionado. La lectura en voz alta usa las voces del navegador; el dictado depende de que el navegador admita `SpeechRecognition`, y siempre se puede responder escribiendo.
-
-El **Explorador de recursos web** consulta Wikipedia solo con el tema que escriba el usuario y ofrece enlaces de búsqueda adicionales en Google y YouTube. No envía la transcripción ni convierte resultados externos en material verificado: comprueba autoría, fecha y exactitud antes de usarlos. La función web necesita conexión; el resto del proyecto sigue guardando clases localmente.
-
 ### Validación
 
 ```bash
 npm test
 ```
 
-La suite valida la sintaxis de `app.js` y de las funciones serverless, la recuperación ante fallos de transcripción, la selección de segmentos del tutor, la validación de perfiles y el empaquetado ZIP. El workflow `Web CI` lo ejecuta automáticamente en cada push y pull request.
+El chequeo valida la sintaxis de `app.js` y de las funciones serverless en `api/`. El workflow `Web CI` lo ejecuta automáticamente en cada push y pull request.
 
 ## API serverless
 
