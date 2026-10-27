@@ -183,6 +183,7 @@
         <button class="tab" data-tab="notas" onclick="setTab('notas')">📝<span>Notas</span></button>
         <button class="tab" data-tab="quiz" onclick="setTab('quiz')">✅<span>Quiz</span></button>
         <button class="tab" data-tab="tarjetas" onclick="setTab('tarjetas')">🃏<span>Tarjetas</span></button>
+        <button class="tab" data-tab="tutor" onclick="setTab('tutor')">🎙️<span>Tutor</span></button>
       </nav>
 
       <div class="tab-body">
@@ -225,6 +226,46 @@
         </div>
         <div class="tab-pane" id="tab-tarjetas" hidden>
           <div class="contenido" id="contenido-tarjetas"></div>
+        </div>
+        <div class="tab-pane" id="tab-tutor" hidden>
+          <div class="card tutor-card">
+            <div class="tutor-status" id="tutor-status" data-state="listo" role="status" aria-live="polite">
+              <div class="tutor-orb" id="tutor-orb" aria-hidden="true"><span></span></div>
+              <div><strong id="tutor-status-titulo">Tu tutor está listo</strong><p class="muted" id="tutor-status-texto">Elige un fragmento y practica en voz alta o por texto.</p></div>
+            </div>
+            <div class="tutor-controls">
+              <label for="tutor-personalidad">Estilo del tutor</label>
+              <select id="tutor-personalidad" aria-label="Estilo del tutor">
+                <option value="paciente">Tutor paciente</option>
+                <option value="socratico">Guía socrática</option>
+                <option value="exigente">Examinador exigente</option>
+              </select>
+              <label for="tutor-segmento">Fragmento de la clase</label>
+              <select id="tutor-segmento" aria-label="Fragmento de transcripción" onchange="cambiarSegmentoTutor()"></select>
+            </div>
+            <label class="check tutor-voz-label"><input id="tutor-leer" type="checkbox" checked /> Leer pregunta y feedback en voz alta</label>
+            <button class="btn violet full" id="btn-tutor-pregunta" onclick="iniciarExamenOral()">🎙️ Hacer una pregunta oral</button>
+            <div id="tutor-pregunta-box" class="tutor-pregunta-box" hidden>
+              <div class="tutor-kicker">PREGUNTA DEL TUTOR</div>
+              <p id="tutor-pregunta-texto" class="tutor-pregunta-texto"></p>
+              <label for="tutor-respuesta">Tu respuesta</label>
+              <textarea id="tutor-respuesta" rows="4" maxlength="8000" placeholder="Responde con tus palabras; también puedes dictar…"></textarea>
+              <div class="acciones-row tutor-answer-actions">
+                <button class="btn ghost" id="btn-tutor-dictar" onclick="dictarRespuestaTutor()">🎤 Dictar</button>
+                <button class="btn primary" id="btn-tutor-enviar" onclick="evaluarRespuestaTutor()">Enviar respuesta</button>
+              </div>
+            </div>
+            <div id="tutor-feedback" aria-live="polite"></div>
+          </div>
+          <div class="card resource-card">
+            <h3>🔎 Explorador de recursos web</h3>
+            <p class="muted">Busca explicaciones relacionadas en Wikipedia. Solo se consulta el tema que escribas; no se envía tu transcripción. Contrasta siempre la información externa.</p>
+            <div class="resource-search">
+              <input id="buscar-recurso-input" type="search" maxlength="120" placeholder="Tema o concepto para investigar…" aria-label="Tema para buscar recursos web" />
+              <button class="btn primary" id="btn-buscar-recursos" onclick="buscarRecursosTutor()">Buscar</button>
+            </div>
+            <div id="recursos-resultados" class="resource-results" aria-live="polite"></div>
+          </div>
         </div>
       </div>
     </section>
