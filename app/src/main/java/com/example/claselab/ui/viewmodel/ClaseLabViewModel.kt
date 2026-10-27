@@ -155,6 +155,7 @@ class ClaseLabViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun stopRecording() {
+        val marcasGuardadas = recorder.state.value.marcas.toList()
         val (file, duration) = recorder.stopRecording()
         repository.clearDraft()
         _draft.value = null
@@ -176,7 +177,7 @@ class ClaseLabViewModel(application: Application) : AndroidViewModel(application
                 fecha = now,
                 duracion = duration,
                 audioPath = file.absolutePath,
-                marcas = recorder.state.value.marcas,
+                marcas = marcasGuardadas,
                 estado = "grabada"
             )
             repository.saveClase(entity)
