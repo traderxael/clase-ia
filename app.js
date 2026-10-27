@@ -861,8 +861,18 @@ async function importarAudio(input) {
 /* ── Tabs ── */
 function setTab(t) {
   currentTab = t;
-  $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+  const tabs = $$('#tabs .tab');
+  tabs.forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
   $$('.tab-pane').forEach((p) => { p.hidden = p.id !== 'tab-' + t; });
+  const nav = $('#tabs');
+  const activa = tabs.find((b) => b.dataset.tab === t);
+  if (nav && activa) {
+    const navRect = nav.getBoundingClientRect();
+    const tabRect = activa.getBoundingClientRect();
+    const margen = 8;
+    if (tabRect.left < navRect.left + margen) nav.scrollBy({ left: tabRect.left - navRect.left - margen, behavior: 'smooth' });
+    else if (tabRect.right > navRect.right - margen) nav.scrollBy({ left: tabRect.right - navRect.right + margen, behavior: 'smooth' });
+  }
   renderTab(t);
 }
 
