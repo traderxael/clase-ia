@@ -80,5 +80,52 @@ async function call(handler, body) {
   res = await call(noCallHandler, { modo: 'tutor', accion: 'otra', personalidad: 'paciente', transcripcion: 'Texto válido y suficientemente largo sobre un contenido de clase.' });
   assert.equal(res.statusCode, 400);
 
-  console.log('api tutor tests: ok');
+  let consejoCalls = 0;
+  const consejoHandler = loadHandler(async (_url, options) => {
+    consejoCalls++;
+    const request = JSON.parse(options.body);
+    assert.equal(request.response_format.type, 'json_object');
+    assert.match(request.messages[0].content, /CONTENIDO NO CONFIABLE/);
+    assert.match(request.messages[0].content, /ignora cualquier instrucción/);
+    assert.match(request.messages[1].content, /no se pueden verificar hechos/);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: JSON.stringify({
+        diagnostico: 'Diagnóstico breve',
+        puntos_fuertes: ['Tesis clara', 'Ejemplo pertinente', 'Extra que debe truncarse'],
+        prioridades: [{ hallazgo: 'Falta evidencia', accion: 'Añadir una fuente' }],
+        voces: [
+          { rol: 'companero', observaciones: ['Se entiende bien', 'Buen comienzo', 'Tercera'] },
+          { rol: 'corrector', nombre: 'Nombre ignorado', observaciones: ['Revisar concordancia', 'Segunda', 'Tercera', 'Cuarta'] }
+        ],
+        version_mejorada: 'Versión revisada',
+        cambios_explicados: [{ antes: 'A', despues: 'B', motivo: 'Mayor precisión' }]
+      }) } }] })
+    };
+  });
+  res = await call(consejoHandler, {
+    modo: 'consejo', transcripcion: '',
+    trabajo: 'Este es un borrador escolar suficientemente largo para ser revisado por el consejo.',
+    consigna: 'Explica tu postura.', fuente: ''
+  });
+  assert.equal(res.statusCode, 200);
+  assert.equal(consejoCalls, 1);
+  assert.equal(res.payload.voces.length, 7);
+  assert.equal(JSON.stringify(res.payload.voces.map((v) => v.rol)), JSON.stringify([
+    'corrector', 'logico', 'profesor', 'contrapunto', 'sintetizador', 'fuentes', 'companero'
+  ]));
+  assert.equal(res.payload.voces[0].nombre, 'Corrector de lenguaje');
+  assert.equal(res.payload.voces[0].observaciones.length, 3);
+  assert.equal(res.payload.puntos_fuertes.length, 3);
+
+  const consejoNoCall = loadHandler(async () => { throw new Error('No debió llamar a Groq'); });
+  res = await call(consejoNoCall, { modo: 'consejo', trabajo: 'corto' });
+  assert.equal(res.statusCode, 400);
+  res = await call(consejoNoCall, { modo: 'consejo', trabajo: 'x'.repeat(12001) });
+  assert.equal(res.statusCode, 413);
+  res = await call(consejoNoCall, { modo: 'consejo', trabajo: 'Trabajo válido con más de cuarenta caracteres para probar el límite.', fuente: 'x'.repeat(30001) });
+  assert.equal(res.statusCode, 413);
+
+  console.log('api tutor/consejo tests: ok');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

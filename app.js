@@ -13,6 +13,9 @@ let ocupadoIA = false;
 let tutorSesion = null;
 let tutorRecognition = null;
 let tutorOcupado = false;
+let consejoSesion = null;
+let consejoOcupado = false;
+let consejoSolicitud = 0;
 let screenWake = null;
 let deferredPrompt = null;
 
@@ -612,11 +615,17 @@ async function renderDetalle() {
   if (!rec) { showView('clases'); return; }
   if (currentRec && currentRec.id !== rec.id) {
     tutorSesion = null;
+    consejoSesion = null;
+    consejoSolicitud++;
+    consejoOcupado = false;
     detenerDictadoTutor();
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if ($('#tutor-pregunta-box')) $('#tutor-pregunta-box').hidden = true;
     if ($('#tutor-feedback')) $('#tutor-feedback').innerHTML = '';
     if ($('#buscar-recurso-input')) $('#buscar-recurso-input').value = '';
+    if ($('#consejo-resultado')) $('#consejo-resultado').innerHTML = '';
+    if ($('#consejo-status')) $('#consejo-status').textContent = '';
+    if ($('#consejo-usar-fuente')) $('#consejo-usar-fuente').checked = false;
   }
   currentRec = rec;
   terminarPlayer();
@@ -906,6 +915,9 @@ function renderTab(t) {
   } else if (t === 'tutor') {
     $('#quiz-controles').hidden = true;
     renderTutor();
+  } else if (t === 'consejo') {
+    $('#quiz-controles').hidden = true;
+    renderConsejo();
   }
 }
 
@@ -984,6 +996,114 @@ function renderTutor() {
     $('#tutor-pregunta-texto').textContent = tutorSesion.pregunta;
     if (tutorSesion.feedback) renderTutorFeedback(tutorSesion.feedback);
   }
+}
+
+const CONSEJO_VOCES = [
+  { id: 'corrector', rol: 'Corrector de lenguaje', emoji: '✍️', clase: 'lenguaje' },
+  { id: 'logico', rol: 'Analista lógico', emoji: '🧩', clase: 'logico' },
+  { id: 'profesor', rol: 'Profesor evaluador', emoji: '📋', clase: 'evaluador' },
+  { id: 'contrapunto', rol: 'Abogado del diablo', emoji: '⚖️', clase: 'diablo' },
+  { id: 'sintetizador', rol: 'Sintetizador', emoji: '✂️', clase: 'sintesis' },
+  { id: 'fuentes', rol: 'Guardián de fuentes', emoji: '🔎', clase: 'fuentes' },
+  { id: 'companero', rol: 'Compañero de curso', emoji: '🤝', clase: 'companero' }
+];
+
+function consejoLista(items, vacio) {
+  const valores = Array.isArray(items) ? items.filter(Boolean) : [];
+  return valores.length ? `<ul>${valores.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>` : `<p class="muted">${esc(vacio || 'Sin observaciones.')}</p>`;
+}
+
+function renderConsejoResultado(resultado) {
+  const cont = $('#consejo-resultado');
+  if (!cont) return;
+  const voces = Array.isArray(resultado.voces) ? resultado.voces : [];
+  const vozMap = new Map(voces.flatMap((voz) => [
+    [String(voz.rol || '').toLowerCase(), voz],
+    [String(voz.nombre || '').toLowerCase(), voz]
+  ]));
+  const tarjetas = CONSEJO_VOCES.map((meta) => {
+    const voz = vozMap.get(meta.id) || vozMap.get(meta.rol.toLowerCase()) || {};
+    return `<article class="consejo-voz ${meta.clase}"><div class="consejo-voz-head"><span class="consejo-voz-icon" aria-hidden="true">${meta.emoji}</span><div><h4>${esc(voz.nombre || meta.rol)}</h4><span>${esc(meta.rol)}</span></div></div>${consejoLista(voz.observaciones, 'Esta voz no dejó observaciones.')}</article>`;
+  }).join('');
+  const prioridades = Array.isArray(resultado.prioridades) ? resultado.prioridades.filter((p) => p && (p.hallazgo || p.accion)) : [];
+  const cambios = Array.isArray(resultado.cambios_explicados) ? resultado.cambios_explicados.filter((c) => c && (c.antes || c.despues || c.motivo)) : [];
+  cont.innerHTML = `<section class="consejo-result-card">
+    <div class="consejo-result-head"><div><p class="consejo-kicker">DIAGNÓSTICO DEL CONSEJO</p><h3>Tu borrador, visto desde varios ángulos</h3></div><span class="consejo-result-badge">7 voces</span></div>
+    ${resultado.diagnostico ? `<div class="consejo-diagnostico">${esc(resultado.diagnostico)}</div>` : ''}
+    ${Array.isArray(resultado.puntos_fuertes) && resultado.puntos_fuertes.length ? `<div class="consejo-section"><h4>✨ Puntos fuertes</h4>${consejoLista(resultado.puntos_fuertes)}</div>` : ''}
+    ${prioridades.length ? `<div class="consejo-section"><h4>🎯 Prioridades con acción</h4><div class="consejo-prioridades">${prioridades.map((p, i) => `<div class="consejo-prioridad"><span>${i + 1}</span><div><strong>${esc(p.hallazgo || 'Hallazgo')}</strong><p>${esc(p.accion || 'Revisa este punto en tu siguiente versión.')}</p></div></div>`).join('')}</div></div>` : ''}
+    <div class="consejo-section"><h4>🗣️ Las siete perspectivas</h4><div class="consejo-voces">${tarjetas}</div></div>
+    ${resultado.version_mejorada ? `<div class="consejo-section consejo-version"><div class="consejo-version-head"><h4>🚀 Versión mejorada</h4><button class="btn mini ghost" type="button" onclick="copiarVersionConsejo()">📋 Copiar</button></div><div class="consejo-version-text">${esc(resultado.version_mejorada)}</div></div>` : ''}
+    ${cambios.length ? `<div class="consejo-section"><h4>🧭 Cambios explicados</h4><div class="consejo-cambios">${cambios.map((c) => `<div class="consejo-cambio"><p><b>Antes:</b> ${esc(c.antes || '—')}</p><p><b>Después:</b> ${esc(c.despues || '—')}</p><p class="muted"><b>Motivo:</b> ${esc(c.motivo || '—')}</p></div>`).join('')}</div></div>` : ''}
+  </section>`;
+}
+
+function renderConsejo() {
+  const rec = currentRec;
+  const fuente = $('#consejo-usar-fuente');
+  const aviso = $('#consejo-fuente-aviso');
+  if (!rec || !fuente) return;
+  const longitudFuente = String(rec.transcripcion || '').trim().length;
+  const hayFuente = longitudFuente > 0;
+  fuente.disabled = !hayFuente;
+  if (!hayFuente) fuente.checked = false;
+  if (aviso) aviso.textContent = hayFuente
+    ? `Al analizar, el borrador y la consigna se enviarán al servicio de IA. La transcripción solo se añade si marcas la casilla.${longitudFuente > 30000 ? ' Si la activas, se usarán sus primeros 30.000 caracteres.' : ''} Sin fuente no se verifican hechos ni citas; no es una nota oficial.`
+    : 'Al analizar, el borrador y la consigna se enviarán al servicio de IA. Esta clase no tiene transcripción; sin fuente no se verifican hechos ni citas y el resultado no es una nota oficial.';
+  const sesion = consejoSesion && consejoSesion.claseId === rec.id ? consejoSesion : null;
+  if ($('#consejo-trabajo-contador')) $('#consejo-trabajo-contador').textContent = `${($('#consejo-trabajo').value || '').length} / 12000 caracteres`;
+  if ($('#consejo-consigna-contador')) $('#consejo-consigna-contador').textContent = `${($('#consejo-consigna').value || '').length} / 2000 caracteres`;
+  const btn = $('#btn-consejo-analizar');
+  if (btn) btn.disabled = consejoOcupado;
+  if (sesion && sesion.resultado) renderConsejoResultado(sesion.resultado);
+}
+
+async function analizarConsejo(event) {
+  if (event) event.preventDefault();
+  if (consejoOcupado || !currentRec) return;
+  const trabajo = String($('#consejo-trabajo').value || '').trim();
+  const consigna = String($('#consejo-consigna').value || '').trim();
+  if (trabajo.length < 40) { toast('El borrador debe tener al menos 40 caracteres.', 'error'); return; }
+  if (trabajo.length > 12000 || consigna.length > 2000) { toast('Revisa el límite de caracteres del formulario.', 'error'); return; }
+  const claseId = currentRec.id;
+  const solicitud = ++consejoSolicitud;
+  const usarFuente = !!$('#consejo-usar-fuente').checked;
+  const fuente = usarFuente ? String(currentRec.transcripcion || '').slice(0, 30000) : '';
+  consejoOcupado = true;
+  consejoSesion = { claseId, resultado: null };
+  $('#btn-consejo-analizar').disabled = true;
+  $('#consejo-status').textContent = 'Las siete voces están revisando tu borrador…';
+  $('#consejo-resultado').innerHTML = '';
+  try {
+    const respuesta = await fetch('/api/estudiar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-groq-key': getKey() },
+      body: JSON.stringify({ modo: 'consejo', trabajo, consigna, fuente })
+    });
+    const resultado = await respuesta.json().catch(() => ({}));
+    if (!respuesta.ok) throw new Error(resultado.error || 'No se pudo analizar el borrador.');
+    if (!currentRec || currentRec.id !== claseId || solicitud !== consejoSolicitud) return;
+    consejoSesion.resultado = resultado;
+    renderConsejoResultado(resultado);
+    $('#consejo-status').textContent = 'Análisis listo. Usa las prioridades para preparar tu siguiente versión.';
+  } catch (e) {
+    if (currentRec && currentRec.id === claseId && solicitud === consejoSolicitud) {
+      $('#consejo-status').textContent = 'No pudimos completar el análisis.';
+      toast(String(e.message || e), 'error');
+    }
+  } finally {
+    if (solicitud === consejoSolicitud) {
+      consejoOcupado = false;
+      if ($('#btn-consejo-analizar')) $('#btn-consejo-analizar').disabled = false;
+    }
+  }
+}
+
+async function copiarVersionConsejo() {
+  const version = consejoSesion && consejoSesion.resultado && consejoSesion.resultado.version_mejorada;
+  if (!version) return;
+  try { await navigator.clipboard.writeText(String(version)); toast('Versión mejorada copiada ✓', 'ok'); }
+  catch { toast('No se pudo copiar la versión mejorada.', 'error'); }
 }
 
 function setTutorStatus(state, title, text) {
@@ -1757,6 +1877,18 @@ window.addEventListener('beforeunload', (e) => {
 (async function init() {
   pintarSegTema();
   pintarSegBitrate();
+  const consejoForm = $('#consejo-form');
+  if (consejoForm) consejoForm.addEventListener('submit', analizarConsejo);
+  const consejoTrabajo = $('#consejo-trabajo');
+  const consejoConsigna = $('#consejo-consigna');
+  if (consejoTrabajo) consejoTrabajo.addEventListener('input', () => {
+    const contador = $('#consejo-trabajo-contador');
+    if (contador) contador.textContent = `${consejoTrabajo.value.length} / 12000 caracteres`;
+  });
+  if (consejoConsigna) consejoConsigna.addEventListener('input', () => {
+    const contador = $('#consejo-consigna-contador');
+    if (contador) contador.textContent = `${consejoConsigna.value.length} / 2000 caracteres`;
+  });
   try { await openDB(); } catch (e) { toast('Error al abrir la base de datos local.', 'error'); }
   if (!localStorage.getItem('claselab_onboarded')) $('#onboarding').hidden = false;
   await renderLista();

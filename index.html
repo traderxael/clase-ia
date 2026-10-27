@@ -184,6 +184,7 @@
         <button class="tab" data-tab="quiz" onclick="setTab('quiz')">✅<span>Quiz</span></button>
         <button class="tab" data-tab="tarjetas" onclick="setTab('tarjetas')">🃏<span>Tarjetas</span></button>
         <button class="tab" data-tab="tutor" onclick="setTab('tutor')">🎙️<span>Tutor</span></button>
+        <button class="tab" data-tab="consejo" onclick="setTab('consejo')">🧑‍⚖️<span>Consejo</span></button>
       </nav>
 
       <div class="tab-body">
@@ -266,6 +267,29 @@
             </div>
             <div id="recursos-resultados" class="resource-results" aria-live="polite"></div>
           </div>
+        </div>
+        <div class="tab-pane" id="tab-consejo" hidden>
+          <div class="card consejo-hero">
+            <div class="consejo-hero-icon" aria-hidden="true">🧑‍⚖️</div>
+            <div>
+              <p class="consejo-kicker">7 MIRADAS · UNA REVISIÓN</p>
+              <h3>Consejo de tutores</h3>
+              <p class="muted">Revisa tu borrador desde siete perspectivas complementarias. Es orientación para mejorar, no una nota oficial.</p>
+            </div>
+          </div>
+          <form class="card consejo-form" id="consejo-form">
+            <label for="consejo-trabajo">Tu borrador o respuesta</label>
+            <textarea id="consejo-trabajo" rows="9" minlength="40" maxlength="12000" required placeholder="Pega aquí el ensayo, respuesta o desarrollo que quieres revisar…"></textarea>
+            <div class="consejo-counter" id="consejo-trabajo-contador" aria-live="polite">0 / 12000 caracteres</div>
+            <label for="consejo-consigna">Consigna o rúbrica <span class="muted">(opcional)</span></label>
+            <textarea id="consejo-consigna" rows="3" maxlength="2000" placeholder="¿Qué te pidieron? Puedes pegar criterios de evaluación…"></textarea>
+            <div class="consejo-counter" id="consejo-consigna-contador" aria-live="polite">0 / 2000 caracteres</div>
+            <label class="check consejo-fuente-label"><input id="consejo-usar-fuente" type="checkbox" /> Usar la transcripción actual de esta clase como fuente</label>
+            <p class="muted consejo-notice" id="consejo-fuente-aviso">Al analizar, el borrador y la consigna se envían al servicio de IA. La transcripción solo se añade si marcas la casilla; sin fuente no se verifican hechos ni citas y no es una nota oficial.</p>
+            <button class="btn violet full" id="btn-consejo-analizar" type="submit">🔎 Analizar borrador</button>
+            <div class="consejo-status" id="consejo-status" role="status" aria-live="polite"></div>
+          </form>
+          <div id="consejo-resultado" aria-live="polite"></div>
         </div>
       </div>
     </section>

@@ -33,6 +33,10 @@ En el detalle de una clase, la pestaña **Tutor** permite practicar con pregunta
 
 El **Explorador de recursos web** consulta Wikipedia solo con el tema que escriba el usuario y ofrece enlaces de búsqueda adicionales en Google y YouTube. No envía la transcripción ni convierte resultados externos en material verificado: comprueba autoría, fecha y exactitud antes de usarlos. La función web necesita conexión; el resto del proyecto sigue guardando clases localmente.
 
+### Consejo de tutores
+
+En el detalle de una clase, la pestaña **Consejo** revisa un borrador escolar desde siete perspectivas: lenguaje, lógica, evaluación, contrapunto, síntesis, fuentes y claridad para otro estudiante. Devuelve fortalezas, prioridades accionables, una versión revisada y explica algunos cambios. Puedes incluir la consigna y, si marcas la casilla, la transcripción de la clase como fuente. El borrador y la consigna se envían al servicio de IA configurado; la transcripción solo se envía si lo autorizas con la casilla. No asigna una calificación oficial ni consulta internet o bibliografías externas: verifica las citas por tu cuenta.
+
 ### Validación
 
 ```bash
