@@ -1,71 +1,95 @@
-# Clase IA
+# ClaseLab — PWA web y Android
 
-Clase IA es un proyecto de estudio asistido por inteligencia artificial con dos superficies:
+ClaseLab tiene dos clientes con capacidades distintas. La documentación de este repositorio no debe hacerlos pasar por la misma aplicación.
 
-- **PWA web offline-first** en la raíz: graba o importa audio, lo transcribe con Whisper vía Groq y genera resúmenes, notas, quiz y flashcards.
-- **Aplicación Android nativa** en `app/`: Kotlin + Jetpack Compose, con almacenamiento local y funcionalidades académicas adicionales.
+## Dos clientes, dos alcances
 
-## PWA web
+### PWA web (este repositorio, entrega actual)
 
-### Ejecutar localmente
+- Aplicación web instalable (`manifest.webmanifest` y service worker), pensada para navegador de escritorio o móvil.
+- Graba audio con `MediaRecorder`, permite importar audio, transcribir mediante las rutas web y generar material de estudio con IA.
+- Guarda transcripciones, material y estado de estudio localmente en IndexedDB; el audio no se incluye en las copias de seguridad JSON.
+- Usa `study-core.js` como núcleo determinista compartido entre el navegador y las pruebas Node.
+- La interfaz web incluye el flujo de estudio activo: flashcards, opción múltiple, verdadero/falso, completar huecos y respuesta corta.
+- El estado de repaso (SRS) se calcula y persiste por actividad, no por clase completa. El material generado lleva versión y fingerprint; si cambia, se invalida el progreso incompatible.
+- Las llamadas de IA requieren una clave configurada por la persona usuaria o una variable `GROQ_API_KEY` en el despliegue. Las pruebas de este repositorio no llaman a IA ni consumen credenciales.
 
-Requisitos: Node.js 22 y una clave de Vercel/Groq según el flujo que quieras probar.
+### Android (fuera de esta entrega)
 
-```bash
-npm install
-npm run dev
-```
+- Es una aplicación nativa separada, escrita en Kotlin y Jetpack Compose, con persistencia local Room.
+- Esta entrega modifica únicamente la PWA y sus verificaciones; no modifica, construye ni prueba el cliente Android.
+- Los cinco modos y el SRS descritos abajo corresponden al workbench web y no deben asumirse implementados en Android.
 
-La aplicación guarda las clases y audios en IndexedDB del navegador. Para transcribir o generar material de estudio necesita una clave de Groq:
+## Qué incluye el material de estudio
 
-- En desarrollo/web: usa `.env.web.example` como referencia y configura `GROQ_API_KEY` en Vercel, o
-- En la interfaz: abre **Ajustes → Clave de Groq** para usar una clave local del dispositivo.
+La PWA permite trabajar con cinco modos:
 
-### Guía por materias y horario
+1. **Flashcards**: revelar frente/reverso y registrar la respuesta.
+2. **Opción múltiple**: seleccionar una alternativa y recibir feedback.
+3. **Verdadero/falso**: comprobar una afirmación binaria.
+4. **Completar huecos**: escribir el dato que falta.
+5. **Respuesta corta**: comparar de forma lexical y pedir autoevaluación explícita cuando no haya certeza.
 
-La PWA incluye ahora **Guía**, **Horario** y **Escuchar**. Las materias iniciales son Matemática, Lenguaje, Inglés, Ciencias Naturales, Estudios Sociales y Conv-Inser. Cada grabación puede asignarse a una materia desde el grabador o desde el detalle de la clase; la guía, los conceptos y el audio se filtran por esa materia para evitar mezclar contenidos.
+Cada actividad tiene su propio estado de dificultad, conteo de repasos, próximo vencimiento y número de olvidos. El SRS usa intervalos crecientes, reprograma los fallos para el día siguiente y limita el intervalo a 60 días. Los cambios de audio o de material invalidan checkpoints y progreso que ya no corresponde.
 
-El plan inicial está preparado para 4° medio del SEYA Calama, 2026, jornada noche. El horario usa los bloques visibles en la imagen compartida (5, 6, 8, 2, 9) y puede editarse directamente desde la vista Horario si el establecimiento modifica algún bloque. En **Guía → Exportar** se genera un ZIP UTF-8 con `plan-estudios.md`, `materias.json`, `horario.json`, `clases.json`, `manifest.json` y `README-para-otra-IA.md`, listo para subir a Google Drive. No incluye claves API ni copia los audios pesados; el paquete sí indica cuántos segmentos de audio existen.
+## Verificación local reproducible
 
-### Validación
+Requisitos: Node.js 22+ y npm. Las verificaciones no necesitan red, Vercel, Android ni credenciales.
+
+Desde la raíz del repositorio:
 
 ```bash
 npm test
 ```
 
-El chequeo valida la sintaxis de `app.js` y de las funciones serverless en `api/`. El workflow `Web CI` lo ejecuta automáticamente en cada push y pull request.
+Ejecuta las suites existentes junto con `tests/static-integrity.test.cjs` y `tests/study-workbench-ui.test.cjs`:
 
-## API serverless
+- contrato de API;
+- núcleo de estudio;
+- seguridad web;
+- interfaz del workbench;
+- integridad estática.
 
-- `POST /api/transcribe`: recibe los bytes del audio y devuelve texto e idioma.
-- `POST /api/estudiar`: recibe una transcripción y devuelve material de estudio estructurado.
-
-En producción, configura `GROQ_API_KEY` como variable de entorno de Vercel. La clave enviada desde el cliente se mantiene como alternativa para el modo personal/local, pero no se almacena en el servidor. El archivo `.env.example` raíz queda reservado para `GEMINI_API_KEY` de Android; la referencia web está en `.env.web.example`.
-
-## Android
-
-El módulo Android está en `app/`. La compilación de CI usa JDK 21, Android API 36 y crea un APK debug como artefacto.
+Para ejecutar además las comprobaciones de sintaxis:
 
 ```bash
-gradle assembleDebug
+npm run check
 ```
 
-En CI, `GEMINI_API_KEY` se inyecta desde el secreto de GitHub. No subas `.env`, claves privadas, keystores ni APKs al repositorio.
+`npm run check` ejecuta `npm test` y `node --check` sobre `app.js`, `study-core.js`, `sw.js`, `api/estudiar.js` y `api/transcribe.js`.
 
-## Estructura
+## Estructura relevante
 
-```text
-api/                    Funciones serverless de Vercel
-app/                    Aplicación Android nativa
-app.js                  Lógica de la PWA
-study-plan.js           Guía por materias, horario, escucha y exportación
-study-plan.css          Estilos móviles del planificador
-index.html / styles.css Interfaz web
-manus-routes.json       Manifiesto de rutas de Web Dev
-sw.js                   Service worker offline
-.github/workflows/      CI web y Android
-```
+- `index.html`, `styles.css`, `app.js`: cliente PWA.
+- `study-core.js`: derivación de actividades, cola, calificación, SRS y versionado de material.
+- `api/`: endpoints y contratos defensivos de transcripción/estudio.
+- `tests/`: pruebas unitarias, de contrato, seguridad web e integridad estática.
+- `app/`: cliente Android nativo, deliberadamente fuera de esta tarea.
 
-## Licencia
+## Datos, IA y despliegue
 
-MIT
+- La transcripción y la generación de estudio no se ejecutan durante `npm test` ni `npm run check`.
+- No se incluyen claves, `.env` ni secretos en las pruebas.
+- `vercel.json` describe únicamente la superficie de hosting/configuración web; no implica que el cliente Android se despliegue ahí.
+- El rate limit de los endpoints web es best-effort y no sustituye autenticación ni un WAF de producción.
+
+## Estado de la entrega
+
+Esta modificación cubre la documentación honesta, los comandos reproducibles y las pruebas de integridad estática. Las capacidades de UI descritas arriba deben verificarse también en el navegador con la rama/payload que se entregue; la prueba estática no sustituye una sesión manual ni la validación visual en dispositivos.
+
+
+## Plan de estudio (`study-plan.js`)
+
+Además del espacio **Estudiar** de este repositorio, la app incluye un plan
+académico por materias, pensado para 4° medio:
+
+- **Materias y guía**: guía de conceptos por materia, con progreso y estado.
+- **Horario**: bloques horarios con materia, profesor y observaciones.
+- **Escuchar**: seguimiento de minutos escuchados, vocabulario y repeticiones.
+- **Exportar**: paquete ZIP con el plan, materias, horario y clases, apto para
+  entregar el trabajo a otra IA.
+
+El plan usa `localStorage` (`claselab_study_plan_v1`) y las clases del
+IndexedDB. El espacio **Estudiar** usa el núcleo `study-core.js` con SRS.
+Son capas complementarias: el plan organiza el trabajo, Estudiar ejecuta el
+repaso espaciado.

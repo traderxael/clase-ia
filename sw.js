@@ -3,6 +3,7 @@ const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './study-core.js',
   './study-plan.css',
   './app.js',
   './study-plan.js',

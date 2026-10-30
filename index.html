@@ -229,6 +229,57 @@
       </div>
     </section>
 
+    <!-- ══════════ ESTUDIAR ══════════ -->
+    <section id="view-estudio" class="view">
+      <div class="section-head">
+        <h2>🧠 Estudiar</h2>
+        <p class="muted">Repasa lo que toca, prueba tu memoria y recibe feedback.</p>
+      </div>
+
+      <div class="study-mode-filters" aria-label="Modo de estudio">
+        <button class="study-mode-btn on" data-study-mode="mixto" onclick="setStudyMode('mixto')">🌈 Mixto</button>
+        <button class="study-mode-btn" data-study-mode="flashcard" onclick="setStudyMode('flashcard')">🃏 Flashcards</button>
+        <button class="study-mode-btn" data-study-mode="multiple-choice" onclick="setStudyMode('multiple-choice')">🔘 Opción múltiple</button>
+        <button class="study-mode-btn" data-study-mode="true-false" onclick="setStudyMode('true-false')">✓ Verdadero/Falso</button>
+        <button class="study-mode-btn" data-study-mode="cloze" onclick="setStudyMode('cloze')">⭕ Completar huecos</button>
+        <button class="study-mode-btn" data-study-mode="short-answer" onclick="setStudyMode('short-answer')">✍️ Respuesta corta</button>
+      </div>
+
+      <div class="card study-start-card">
+        <div>
+          <strong id="study-mode-label">Sesión mixta</strong>
+          <div class="muted">Una actividad cada vez · 5–15 min</div>
+        </div>
+        <button class="btn primary" id="study-start" onclick="startStudySession()">▶️ Empezar</button>
+      </div>
+
+      <div id="study-dashboard" class="card study-dashboard" aria-live="polite"></div>
+
+      <div id="study-session-panel" class="card study-session-panel" hidden>
+        <div class="study-session-meta">
+          <strong id="study-session-progress">Actividad 1 de 1</strong>
+          <button class="btn mini danger" id="study-abandon" onclick="abandonStudySession()">✕ Abandonar</button>
+        </div>
+        <div id="study-item" class="study-item"></div>
+        <div id="study-answer-options" class="study-answer-options"></div>
+        <label id="study-answer-label" class="study-answer-label" for="study-answer-input" hidden>Tu respuesta</label>
+        <textarea id="study-answer-input" rows="4" hidden></textarea>
+        <button class="btn primary study-submit" id="study-submit" onclick="submitStudyAnswer()">Comprobar respuesta</button>
+
+        <div id="study-feedback" class="study-feedback" hidden>
+          <strong id="study-feedback-text"></strong>
+          <div><span class="study-feedback-label">Respuesta esperada:</span> <span id="study-expected-answer"></span></div>
+          <div><span class="study-feedback-label">Explicación:</span> <span id="study-explanation"></span></div>
+          <div id="study-self-assessment" class="study-self-assessment" hidden>
+            <p>La respuesta es ambigua. Evalúala explícitamente:</p>
+            <div class="acciones-row">
+              <button class="btn danger" onclick="submitStudySelfAssessment(false)">❌ Incorrecta</button>
+              <button class="btn primary" onclick="submitStudySelfAssessment(true)">✅ Correcta</button>
+            </div>
+          </div>
+          <button class="btn primary study-next" id="study-next" onclick="advanceStudySession()" hidden>Siguiente</button>
+        </div>
+      </div>
     <!-- ══════════ PLAN DE ESTUDIO ══════════ -->
     <section id="view-plan" class="view active">
       <div class="section-head"><h2>🧭 Mi plan</h2><p class="muted">Guías separadas por cada materia de tu horario.</p></div>
@@ -329,6 +380,7 @@
   <nav class="bottom-nav">
     <button class="nav-btn" id="nav-grabar" onclick="showView('grabar')"><span>🎙️</span>Grabar</button>
     <button class="nav-btn" id="nav-clases" onclick="showView('clases')"><span>📚</span>Clases</button>
+    <button class="nav-btn" id="nav-estudio" onclick="showView('estudio')"><span>🧠</span>Estudiar</button>
     <button class="nav-btn active" id="nav-plan" onclick="showView('plan')"><span>🧭</span>Guía</button>
     <button class="nav-btn" id="nav-horario" onclick="showView('horario')"><span>🗓️</span>Horario</button>
     <button class="nav-btn" id="nav-escuchar" onclick="showView('escuchar')"><span>🎧</span>Escuchar</button>
@@ -337,6 +389,7 @@
 
   <div id="toast" role="status"></div>
 
+  <script src="study-core.js"></script>
   <script src="app.js"></script>
   <script src="study-plan.js"></script>
 </body>

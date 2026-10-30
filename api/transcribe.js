@@ -1,31 +1,48 @@
 // Vercel serverless: transcribe audio con Whisper (Groq).
 // Configura en Vercel: GROQ_API_KEY (gratuita en console.groq.com/keys).
 // El cliente envía los bytes crudos del audio con cabeceras x-audio-ext y opcionalmente x-groq-key / x-audio-prompt.
+import { clientLimit, readBodyWithLimit } from './http-guard.mjs';
+
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
-const MAX_BYTES = 24 * 1024 * 1024; // Groq acepta hasta 25 MB por archivo
+const MAX_BYTES = 24 * 1024 * 1024;
+const MAX_KEY_CHARS = 500;
+const MAX_PROMPT_CHARS = 200;
+const MAX_RESPONSE_TEXT_CHARS = 1_000_000;
+const MAX_LANGUAGE_CHARS = 40;
+
+function boundedText(value, maxLength) {
+  if (value === null || value === undefined) return '';
+  if (!['string', 'number', 'boolean'].includes(typeof value)) return '';
+  return String(value).replace(/[\u0000\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').trim().slice(0, maxLength);
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Usa POST' });
-  try {
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    const audio = Buffer.concat(chunks);
-    if (!audio.length) return res.status(400).json({ error: 'No se recibió audio' });
-    if (audio.length > MAX_BYTES) return res.status(413).json({ error: 'El audio supera 24 MB. Divide la clase en segmentos más cortos.' });
 
-    const key = process.env.GROQ_API_KEY || req.headers['x-groq-key'];
+  try {
+    const limit = clientLimit(req, { prefix: 'transcribe' });
+    if (limit.limited) {
+      return res.status(429).json({ error: 'Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo.' });
+    }
+
+    const audio = await readBodyWithLimit(req, MAX_BYTES);
+    if (!audio.length) return res.status(400).json({ error: 'No se recibió audio' });
+
+    const key = boundedText(process.env.GROQ_API_KEY || req.headers['x-groq-key'], MAX_KEY_CHARS);
     if (!key) return res.status(500).json({ error: 'Falta GROQ_API_KEY. Configúrala en Ajustes o en Vercel.' });
 
-    const requestedExt = String(req.headers['x-audio-ext'] || 'webm').toLowerCase().replace(/[^a-z0-9]/g, '');
+    // Lista blanca de extensiones: evita que un header manipulado elija un
+    // formato inesperado al reconstruir la URL del audio.
+    const requestedExt = boundedText(req.headers['x-audio-ext'], 20).toLowerCase().replace(/[^a-z0-9]/g, '');
     const ext = ['webm', 'mp4', 'm4a', 'mp3', 'wav', 'ogg'].includes(requestedExt) ? requestedExt : 'webm';
     const form = new FormData();
     form.append('file', new Blob([audio]), `clase.${ext}`);
     form.append('model', 'whisper-large-v3-turbo');
     form.append('response_format', 'verbose_json');
     form.append('temperature', '0');
-    const prompt = String(req.headers['x-audio-prompt'] || '').slice(0, 200);
+    const prompt = boundedText(req.headers['x-audio-prompt'], MAX_PROMPT_CHARS);
     if (prompt) form.append('prompt', prompt);
 
     const r = await fetch(GROQ_URL, {
@@ -35,15 +52,18 @@ export default async function handler(req, res) {
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
-      const msg = data?.error?.message || `Error de Groq (${r.status})`;
+      const msg = boundedText(data?.error?.message, 1_000) || `Error de Groq (${r.status})`;
       return res.status(r.status === 401 ? 401 : 502).json({ error: msg });
     }
     return res.status(200).json({
-      texto: (data.text || '').trim(),
-      idioma: data.language || '',
-      duracion: data.duration || 0
+      texto: boundedText(data.text, MAX_RESPONSE_TEXT_CHARS),
+      idioma: boundedText(data.language, MAX_LANGUAGE_CHARS),
+      duracion: Number.isFinite(Number(data.duration)) ? Number(data.duration) : 0
     });
-  } catch (e) {
-    return res.status(500).json({ error: String(e.message || e) });
+  } catch (error) {
+    const status = error?.code === 'PAYLOAD_TOO_LARGE'
+      ? 413
+      : Number.isInteger(error?.status) ? error.status : 500;
+    return res.status(status).json({ error: boundedText(error?.message || error, 1_000) || 'Error interno de la API' });
   }
 }
