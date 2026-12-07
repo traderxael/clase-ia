@@ -73,6 +73,30 @@ npm run check
 - `vercel.json` describe únicamente la superficie de hosting/configuración web; no implica que el cliente Android se despliegue ahí.
 - El rate limit de los endpoints web es best-effort y no sustituye autenticación ni un WAF de producción.
 
+## Seguridad y límites operativos
+
+- Los endpoints de IA rechazan solicitudes de navegador con origen distinto y
+  solicitudes marcadas como `cross-site`. Esto reduce el riesgo de CSRF, pero
+  **no es autenticación**: un cliente externo puede llamar directamente a una
+  API pública.
+- El limitador actual es local al proceso serverless. Es una defensa best-effort,
+  no un límite global fiable entre instancias; para producción con tráfico real
+  conviene añadir un almacén compartido (por ejemplo, Redis/KV) y una política
+  de cuota por usuario.
+- En Vercel se prioriza `x-real-ip` para la clave del limitador. Si se despliega
+  detrás de otro proxy, verifica qué cabecera establece de forma confiable la
+  plataforma antes de cambiar esta prioridad.
+- Las llamadas al proveedor tienen un timeout de 50 segundos. Las claves siguen
+  pudiendo llegar desde el cliente mediante `x-groq-key` o configurarse como
+  `GROQ_API_KEY` en el servidor; no se debe tratar la API pública como un
+  proxy privado de credenciales.
+- La CSP conserva `script-src-attr 'unsafe-inline'` porque la interfaz actual
+  usa manejadores `onclick`/atributos inline en muchas pantallas. Retirarlo sin
+  migrar esos manejadores rompería interacciones. La siguiente fase de
+  endurecimiento debe migrarlos a listeners externos y luego eliminar esa
+  excepción.
+- Android ya no registra cuerpos completos de error del proveedor en Logcat.
+
 ## Estado de la entrega
 
 Esta modificación cubre la documentación honesta, los comandos reproducibles y las pruebas de integridad estática. Las capacidades de UI descritas arriba deben verificarse también en el navegador con la rama/payload que se entregue; la prueba estática no sustituye una sesión manual ni la validación visual en dispositivos.
