@@ -198,6 +198,22 @@ test('clientLimit prefiere x-real-ip frente a un x-forwarded-for manipulable', (
   assert.equal(result.key, 'ip:198.51.100.21');
 });
 
+test('el endpoint de estudio rechaza tipos de contenido distintos de JSON', async () => {
+  const res = {
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; }
+  };
+  await handlerEstudiar({
+    method: 'POST',
+    headers: { host: 'claselab.vercel.app', 'x-real-ip': '203.0.113.83', 'content-type': 'text/plain' },
+    body: { transcripcion: 'Texto de prueba.' }
+  }, res);
+  assert.equal(res.statusCode, 415);
+  assert.match(res.body.error, /application\/json/i);
+});
+
 test('los endpoints públicos no usan una clave Groq compartida del servidor', async () => {
   const originalKey = process.env.GROQ_API_KEY;
   const originalFetch = globalThis.fetch;
