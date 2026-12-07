@@ -132,6 +132,11 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Solicitud de origen no permitido.' });
     }
 
+    const contentType = boundedText(req.headers?.['content-type'], 100).split(';', 1)[0].trim().toLowerCase();
+    if (contentType !== 'application/json') {
+      return res.status(415).json({ error: 'El contenido debe enviarse como application/json.' });
+    }
+
     const limit = clientLimit(req, { prefix: 'estudiar', maxHits: 5 });
     if (limit.limited) {
       return res.status(429).json({ error: 'Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo.' });
