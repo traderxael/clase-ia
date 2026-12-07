@@ -190,7 +190,7 @@ test('la PWA incluye dashboard, seis filtros, panel de sesión y controles de fe
   assert.match(html, /id="nav-estudio"[^>]*>[\s\S]*?Estudiar/);
   assert.match(css, /\.study-session-panel\s*\{/);
   assert.match(css, /@media\s*\(max-width:/);
-  assert.match(sw, /const CACHE = 'claselab-v4';/);
+  assert.match(sw, /const CACHE = 'claselab-v5';/);
   assert.match(sw, /'\.\/study-core\.js'/);
 });
 

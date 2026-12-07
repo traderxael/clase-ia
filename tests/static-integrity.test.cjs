@@ -65,3 +65,50 @@ test('el HTML y el JavaScript generado no insertan IDs importados en onclick', (
   }
 });
 
+test('la CSP bloquea los manejadores inline y coincide en cabecera y meta tag', () => {
+  const vercel = JSON.parse(leer('vercel.json'));
+  const html = leer('index.html');
+
+  const cabecera = (vercel.headers || [])
+    .flatMap((regla) => regla.headers || [])
+    .find((h) => h.key === 'Content-Security-Policy');
+  assert.ok(cabecera, 'vercel.json debe enviar la CSP como cabecera');
+
+  const meta = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/);
+  assert.ok(meta, 'index.html debe llevar la CSP como meta tag para hosting fuera de Vercel');
+
+  const directivas = (valor) => Object.fromEntries(
+    valor.split(';').map((d) => d.trim()).filter(Boolean).map((d) => {
+      const partes = d.split(/\s+/);
+      return [partes[0], partes.slice(1).sort().join(' ')];
+    })
+  );
+  const deCabecera = directivas(cabecera.value);
+  const deMeta = directivas(meta[1]);
+  // frame-ancestors solo funciona como cabecera: la meta tag la ignora por
+  // especificacion, asi que solo se comparan las directivas aplicables.
+  const SOLO_CABECERA = new Set(['frame-ancestors']);
+  for (const nombre of Object.keys(deCabecera)) {
+    if (SOLO_CABECERA.has(nombre)) continue;
+    assert.equal(deMeta[nombre], deCabecera[nombre], `la directiva ${nombre} difiere entre cabecera y meta tag`);
+  }
+  for (const nombre of Object.keys(deMeta)) {
+    assert.ok(deCabecera[nombre] !== undefined, `la meta tag declara ${nombre} y la cabecera no`);
+  }
+
+  assert.equal(deCabecera['script-src-attr'], "'none'", "script-src-attr debe ser 'none': no hay manejadores inline");
+  assert.equal(deCabecera['script-src'], "'self'", 'script-src solo debe permitir origen propio');
+  assert.equal(deCabecera['object-src'], "'none'");
+  assert.equal(deCabecera['base-uri'], "'none'");
+
+  assert.doesNotMatch(html, /<script>/, 'no debe quedar ningun script inline en index.html');
+});
+
+test('las cabeceras de seguridad basicas estan en vercel.json', () => {
+  const vercel = JSON.parse(leer('vercel.json'));
+  const claves = (vercel.headers || []).flatMap((r) => r.headers || []).map((h) => h.key);
+  for (const cabecera of ['Content-Security-Policy', 'X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy', 'Strict-Transport-Security']) {
+    assert.ok(claves.includes(cabecera), `falta la cabecera ${cabecera}`);
+  }
+});
+

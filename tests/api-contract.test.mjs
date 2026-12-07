@@ -169,16 +169,26 @@ test('condensarPorLotes falla claramente al exceder lotes o devolver un fragment
 });
 
 test('clientLimit usa una IP acotada, agrupa por IP y degrada en memoria sin lanzar', () => {
-  const first = clientLimit({
-    headers: { 'x-forwarded-for': '203.0.113.8, 10.0.0.1', 'x-real-ip': '198.51.100.7' }
+  // La cabecera de la plataforma manda: es la que el cliente no controla.
+  const plataforma = clientLimit({
+    headers: { 'x-vercel-forwarded-for': '203.0.113.8', 'x-forwarded-for': '10.0.0.9' }
   }, { prefix: 'contract-test' });
-  const same = clientLimit({ headers: { 'x-real-ip': '203.0.113.8' } }, { prefix: 'contract-test' });
-  const other = clientLimit({ headers: { 'x-real-ip': '198.51.100.7' } }, { prefix: 'contract-test' });
+  assert.equal(plataforma.key, 'ip:203.0.113.8');
 
-  assert.equal(first.key, 'ip:203.0.113.8');
-  assert.equal(same.key, first.key);
-  assert.equal(other.key, 'ip:198.51.100.7');
-  assert.equal(typeof first.limited, 'boolean');
+  // Sin cabecera de plataforma, una cadena de proxy se resuelve por su
+  // ultimo elemento, que es la IP real que anade el proxy.
+  const cadena = clientLimit({
+    headers: { 'x-forwarded-for': '10.0.0.1, 203.0.113.8' }
+  }, { prefix: 'contract-test' });
+  assert.equal(cadena.key, 'ip:203.0.113.8');
+
+  const mismo = clientLimit({ headers: { 'x-real-ip': '203.0.113.8' } }, { prefix: 'contract-test' });
+  assert.equal(mismo.key, plataforma.key, 'la misma IP debe caer en la misma cubeta');
+
+  const otro = clientLimit({ headers: { 'x-real-ip': '198.51.100.7' } }, { prefix: 'contract-test' });
+  assert.equal(otro.key, 'ip:198.51.100.7');
+
+  assert.equal(typeof plataforma.limited, 'boolean');
   assert.doesNotThrow(() => clientLimit({ headers: { get() { throw new Error('hostil'); } } }));
 });
 
