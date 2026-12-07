@@ -198,6 +198,35 @@ test('clientLimit prefiere x-real-ip frente a un x-forwarded-for manipulable', (
   assert.equal(result.key, 'ip:198.51.100.21');
 });
 
+test('los endpoints IA rechazan peticiones cross-origin antes de llamar al proveedor', async () => {
+  const response = () => ({
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; }
+  });
+  const req = {
+    method: 'POST',
+    headers: {
+      origin: 'https://sitio-malicioso.example',
+      host: 'claselab.vercel.app',
+      'x-real-ip': '203.0.113.77',
+      'x-groq-key': 'clave-de-prueba'
+    },
+    body: { transcripcion: 'Texto de prueba suficientemente largo.' }
+  };
+  const estudiar = response();
+  const transcribir = response();
+
+  await handlerEstudiar(req, estudiar);
+  await handlerTranscribe({ ...req, headers: { ...req.headers, 'content-length': '0' } }, transcribir);
+
+  assert.equal(estudiar.statusCode, 403);
+  assert.equal(transcribir.statusCode, 403);
+  assert.match(estudiar.body.error, /origen/i);
+  assert.match(transcribir.body.error, /origen/i);
+});
+
 test('readBodyWithLimit rechaza durante la lectura un cuerpo mayor a 24 MB', async () => {
   const maxBytes = 24 * 1024 * 1024;
   let recibidos = 0;
