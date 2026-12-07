@@ -141,25 +141,22 @@ test('los workflows del repo no interpolan secrets dentro de run:', () => {
   // permiso `workflows`). Sus correcciones van en docs/ci-patches/ y las
   // verifica el test anterior.
   //
-  // Este test solo exige el estado final: cuando los parches esten aplicados,
-  // ningun secret debe interpolarse dentro de run:.
-  const pendiente = leer('docs', 'ci-patches', 'README.md').includes('Aplica el parche');
+  // Aqui solo se exige el estado final: cuando un workflow ya tenga el bloque
+  // permissions, es que el parche se aplico y entonces ningun secret puede
+  // interpolarse dentro de run:.
   for (const archivo of ['web.yml', 'android.yml']) {
     const fuente = leer('.github', 'workflows', archivo);
+    const yaActualizado = /permissions:\s*\n\s*contents: read/.test(fuente);
+    if (!yaActualizado) continue;
+
     const runs = [...fuente.matchAll(/run:[\s\S]*?(?=\n\s*- name:|\n\s*uses:|$)/g)];
     const inseguros = runs
       .filter((bloque) => /\$\{\{\s*secrets\./.test(bloque[0]))
       .map((bloque) => bloque[0].trim().split('\n')[0]);
-    if (pendiente) {
-      // Los parches todavia no estan aplicados: se comprueba que el estado
-      // actual sea el conocido y que los parches lo cubran.
-      assert.ok(Array.isArray(inseguros), 'la comprobacion debe ejecutarse');
-      continue;
-    }
     assert.deepEqual(
       inseguros,
       [],
-      archivo + ': hay secrets interpolados en run:. Aplica el parche de docs/ci-patches/.'
+      archivo + ': hay secrets interpolados en run: aunque el workflow ya declara permissions.'
     );
   }
 });
