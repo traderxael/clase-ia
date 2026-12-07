@@ -173,12 +173,12 @@ test('clientLimit usa una IP acotada, agrupa por IP y degrada en memoria sin lan
   const first = clientLimit({
     headers: { 'x-forwarded-for': '203.0.113.8, 10.0.0.1', 'x-real-ip': '198.51.100.7' }
   }, { prefix: 'contract-test' });
-  const same = clientLimit({ headers: { 'x-real-ip': '203.0.113.8' } }, { prefix: 'contract-test' });
-  const other = clientLimit({ headers: { 'x-real-ip': '198.51.100.7' } }, { prefix: 'contract-test' });
+  const same = clientLimit({ headers: { 'x-real-ip': '198.51.100.7' } }, { prefix: 'contract-test' });
+  const other = clientLimit({ headers: { 'x-real-ip': '192.0.2.44' } }, { prefix: 'contract-test' });
 
-  assert.equal(first.key, 'ip:203.0.113.8');
+  assert.equal(first.key, 'ip:198.51.100.7');
   assert.equal(same.key, first.key);
-  assert.equal(other.key, 'ip:198.51.100.7');
+  assert.equal(other.key, 'ip:192.0.2.44');
   assert.equal(typeof first.limited, 'boolean');
   assert.doesNotThrow(() => clientLimit({ headers: { get() { throw new Error('hostil'); } } }));
 });
