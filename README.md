@@ -71,7 +71,8 @@ npm run check
 - `ui-actions.js`: delegación de acciones. Sustituye a los manejadores inline: el dato viaja como atributo escapado y se interpreta con `JSON.parse`, nunca como código.
 - `study-core.js`: derivación de actividades, cola, calificación, SRS y versionado de material.
 - `theme-boot.js`: arranque del tema, antes en un `<script>` inline.
-- `api/`: endpoints, contratos defensivos, credenciales y mapeo de errores.
+- `api/`: los dos entrypoints de los endpoints (`estudiar.js`, `transcribe.js`) y su `package.json` con `type: module`.
+- `server/`: modulos compartidos de la API (credenciales, rate limit, contratos, mapeo de errores). Viven fuera de `api/` porque Vercel crea una funcion serverless por cada archivo fuente de `api/`: si estuvieran ahi quedarían expuestos como rutas publicas (`/api/credenciales` y companhia).
 - `tests/`: pruebas unitarias, de contrato, seguridad, corrección, rendimiento e integridad.
 - `app/`: cliente Android nativo, deliberadamente fuera de esta tarea.
 
@@ -132,3 +133,10 @@ El plan usa `localStorage` (`claselab_study_plan_v1`) y las clases del
 IndexedDB. El espacio **Estudiar** usa el núcleo `study-core.js` con SRS.
 Son capas complementarias: el plan organiza el trabajo, Estudiar ejecuta el
 repaso espaciado.
+## Despliegue en Vercel
+
+Tres detalles que condicionan el despliegue y que conviene no deshacer:
+
+- **`api/` solo puede contener los entrypoints.** Vercel crea una funcion serverless por cada archivo fuente de `api/`. Los modulos compartidos van en `server/` y se importan desde ahi.
+- **`api/package.json` debe declarar `type: module`.** Vercel decide el tipo de modulo con el `package.json` mas cercano al archivo fuente. Sin el, compila el ESM a CommonJS y las funciones fallan con `FUNCTION_INVOCATION_FAILED`.
+- **Los patrones de `headers` de `vercel.json` se aplican en orden y el ultimo gana.** Si dos bloques definen la misma cabecera para una ruta, solo queda la del ultimo. El patron de assets excluye `sw.js` a proposito: el service worker necesita `no-cache` para no quedar sirviendo una version antigua.

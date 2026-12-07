@@ -414,7 +414,7 @@ Todas las fases se implementaron y verificaron. `npm run check` pasa completo:
 | # | Hallazgo | Como se cerro | Verificacion |
 |---|---|---|---|
 | S1 | XSS almacenado | Los 122 manejadores inline migraron a `data-accion` + delegacion con lista blanca. El dato viaja como atributo escapado y se lee con `JSON.parse`, nunca como codigo. | Exploit reproducido en Chromium: la carga maliciosa viaja como dato y **no se ejecuta**. Suite `tests/inline-handler-security.test.cjs`. |
-| S2 | Cuota del operador expuesta | Dos rutas explicitas en `api/credenciales.mjs`: BYOK (`x-groq-key`) o cuota del servidor **solo** con `x-app-token`. Sin token, `401`. | `tests/api-credentials.test.mjs` (6 tests) + verificacion con los handlers reales. |
+| S2 | Cuota del operador expuesta | Dos rutas explicitas en `server/credenciales.mjs`: BYOK (`x-groq-key`) o cuota del servidor **solo** con `x-app-token`. Sin token, `401`. | `tests/api-credentials.test.mjs` (6 tests) + verificacion con los handlers reales. |
 | S3 | Rate limit evadible | IP de plataforma confiada (`x-vercel-forwarded-for`, `x-real-ip`, ultimo elemento de XFF); un XFF de un solo elemento se descarta. Presupuestos por ruta y conteo de llamadas al modelo aparte. | `tests/api-hardening.test.mjs`: rotar la IP ya no evade. |
 | A1 | Contexto excedido | Batching real: una llamada por fragmento, fusion posterior. | Test con 400k chars: varias llamadas, cada una dentro del presupuesto. |
 | A4 | Material corrupto en silencio | Se valida el payload **crudo** antes de normalizar. | Un quiz con `correcta: 99` ahora da `502`, no `200` con material incompleto. |
@@ -434,7 +434,7 @@ Todas las fases se implementaron y verificaron. `npm run check` pasa completo:
 - Cabeceras HSTS, nosniff, Referrer-Policy, Permissions-Policy, COOP.
 - `inlineMd` escapa por si misma: el renderizador ya no depende de que el llamador haya escapado antes.
 - Service worker con allowlist, `waitUntil` y `catch` en la escritura de cache.
-- `api/package.json` con `type: module`: el aviso `MODULE_TYPELESS_PACKAGE_JSON` desaparece sin romper los tests CommonJS.
+- `api/package.json` y `server/package.json` con `type: module`: el aviso `MODULE_TYPELESS_PACKAGE_JSON` desaparece sin romper los tests CommonJS.
 - ESLint, `.editorconfig`, `.nvmrc`, lockfile y Gradle wrapper (checksum verificado contra el oficial).
 - Secrets por `env:` en los workflows, nunca interpolados en `run:`.
 
@@ -450,3 +450,19 @@ Con Chromium headless y un origen HTTP real:
 ### Fuera de alcance, sin cambios
 
 La migracion de `app.js` a modulos ES, la deduplicacion de CSS, la unificacion de las tres regex de IDs y el PR #4 revertido siguen fuera de alcance, tal como se documento en el plan.
+### Despliegue en Vercel (verificado contra el preview desplegado)
+
+Tres problemas del despliegue, encontrados probando el preview real y no solo el codigo:
+
+- **Funciones serverless fantasma.** Vercel crea una funcion por cada archivo fuente de `api/`. Los modulos auxiliares ahi quedaban expuestos como `/api/credenciales`, `/api/errores`, `/api/http-guard` y `/api/study-contract`, respondiendo 500 y consumiendo funciones del despliegue. Movidos a `server/`, siguiendo la recomendacion de la documentacion de Vercel: "Keep shared utilities and route modules outside api/".
+- **`Cache-Control` duplicado en el service worker.** El patron `/(.*).(js|css)` tambien matcheaba `/sw.js`, asi que recibia dos cabeceras `Cache-Control` (`no-cache` y `must-revalidate`). Vercel aplica los bloques en orden y gana el ultimo, con lo que el service worker acababa con `must-revalidate` en vez de `no-cache`. El patron nuevo `/:file((?!sw[.]js).*).(js|css)` lo excluye.
+- **Los entrypoints compilados a CommonJS.** Al vaciar `api/` de auxiliares se perdio su `package.json`, y Vercel decide el tipo de modulo con el `package.json` mas cercano al archivo fuente: sin el, compila el ESM a CommonJS y la funcion falla con 500 `FUNCTION_INVOCATION_FAILED`. `api/package.json` vuelve a declarar `type: module`.
+
+Comprobado en el preview desplegado:
+
+- `/api/estudiar` y `/api/transcribe` responden 405 a GET y 401 a POST sin credencial.
+- `/api/credenciales`, `/api/errores`, `/api/http-guard` y `/api/study-contract` responden 404.
+- `/sw.js` recibe `no-cache, no-store, must-revalidate`; `/app.js`, `must-revalidate`; los iconos, `immutable`.
+- La app carga sin errores de consola: 94 acciones delegadas, 0 handlers inline, service worker registrado.
+
+Dos tests nuevos blindan esto: uno comprueba que `api/` solo contiene los entrypoints, y otro que ninguna ruta recibe la misma cabecera dos veces, usando el parser de rutas real de Vercel.
