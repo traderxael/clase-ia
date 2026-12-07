@@ -132,7 +132,7 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Solicitud de origen no permitido.' });
     }
 
-    const limit = clientLimit(req, { prefix: 'estudiar' });
+    const limit = clientLimit(req, { prefix: 'estudiar', maxHits: 5 });
     if (limit.limited) {
       return res.status(429).json({ error: 'Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo.' });
     }
@@ -151,8 +151,12 @@ export default async function handler(req, res) {
       return res.status(413).json({ error: `La transcripción supera el máximo de ${MAX_TRANSCRIPT_CHARS} caracteres. Divídela en segmentos más cortos.` });
     }
 
-    const key = boundedText(process.env.GROQ_API_KEY || req.headers['x-groq-key'], 500);
-    if (!key) return res.status(500).json({ error: 'Falta GROQ_API_KEY. Configúrala en Ajustes o en Vercel.' });
+    // Nunca usar una clave compartida del servidor en un endpoint público.
+    // Cada persona aporta su propia clave desde Ajustes (BYOK).
+    const key = boundedText(req.headers['x-groq-key'], 500);
+    if (!key || /[\\r\\n]/.test(key)) {
+      return res.status(401).json({ error: 'Configura tu clave de Groq en Ajustes para usar la IA.' });
+    }
 
     if (modo === 'condensar') {
       const condensed = await condensarPorLotes(
