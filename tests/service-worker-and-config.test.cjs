@@ -179,10 +179,69 @@ test('el wrapper JAR se descarga con checksum verificado, no se versiona a ciega
 });
 
 test('la API declara su tipo de modulo para que Node no adivine', () => {
-  const apiPkg = JSON.parse(leer('api', 'package.json'));
-  assert.equal(apiPkg.type, 'module', 'api/ debe declarar type=module');
+  const serverPkg = JSON.parse(leer('server', 'package.json'));
+  assert.equal(serverPkg.type, 'module', 'server/ debe declarar type=module');
   const root = JSON.parse(leer('package.json'));
   assert.equal(root.type, undefined, 'la raiz no debe forzar type=module: los tests usan require');
+});
+
+test('vercel.json no asigna la misma cabecera dos veces a una ruta', () => {
+  // Vercel aplica los bloques de headers en orden y el ultimo que define una
+  // clave gana. Con el patron /(.*).(js|css) el service worker recibia dos
+  // Cache-Control (no-cache y must-revalidate) y se quedaba con el que no
+  // queria. Se comprueba con el mismo parser de rutas que usa Vercel.
+  const cfg = JSON.parse(leer('vercel.json'));
+  const rutas = ['/', '/index.html', '/app.js', '/sw.js', '/styles.css', '/theme-boot.js',
+    '/icons/icon-192.png', '/manifest.webmanifest', '/api/estudiar', '/sub/carpeta.js'];
+
+  // Mismo parser que usa Vercel (path-to-regexp). Se toma del paquete
+  // oficial si esta disponible; si no, se replica la conversion basica.
+  let sourceToRegex;
+  try {
+    ({ sourceToRegex } = require('@vercel/routing-utils'));
+  } catch {
+    sourceToRegex = (patron) => ({ src: String(patron)
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\\\*/g, '.*') });
+  }
+  const coincide = (patron, ruta) => {
+    const src = sourceToRegex(patron, { sensitive: false }).src;
+    return new RegExp(src).test(ruta);
+  };
+
+  for (const ruta of rutas) {
+    const porClave = {};
+    for (const bloque of cfg.headers) {
+      if (!coincide(bloque.source, ruta)) continue;
+      for (const h of bloque.headers) (porClave[h.key] = porClave[h.key] || []).push(h.value);
+    }
+    for (const [clave, valores] of Object.entries(porClave)) {
+      assert.equal(
+        valores.length,
+        1,
+        `la ruta ${ruta} recibe ${clave} ${valores.length} veces: ${valores.join(' | ')}`
+      );
+    }
+  }
+});
+
+test('api/ solo contiene entrypoints: los auxiliares viven fuera', () => {
+  // Vercel crea una funcion serverless por cada archivo fuente en api/. Si los
+  // modulos auxiliares estuvieran ahi, quedarian expuestos en rutas publicas
+  // (/api/credenciales, /api/errores...) que devuelven 500 y ensucian el
+  // despliegue. Vercel recomienda: utilities fuera de api/.
+  const enApi = fs.readdirSync(path.join(ROOT, 'api')).filter((n) => !n.startsWith('.'));
+  assert.deepEqual(
+    enApi.sort(),
+    ['estudiar.js', 'transcribe.js'],
+    'api/ debe contener solo los entrypoints de los endpoints'
+  );
+  for (const auxiliar of ['credenciales.mjs', 'errores.mjs', 'http-guard.mjs', 'study-contract.mjs']) {
+    assert.ok(
+      fs.existsSync(path.join(ROOT, 'server', auxiliar)),
+      `el auxiliar ${auxiliar} debe estar en server/`
+    );
+  }
 });
 
 test('el lockfile esta versionado', () => {

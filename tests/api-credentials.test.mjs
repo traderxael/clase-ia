@@ -10,7 +10,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolverCredencial, origenPermitido } from '../api/credenciales.mjs';
+import { resolverCredencial, origenPermitido } from '../server/credenciales.mjs';
 
 function cabeceras(mapa = {}) {
   return { get: (nombre) => mapa[nombre] ?? null };

@@ -5,9 +5,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clientLimit, consumeLlamada } from '../api/http-guard.mjs';
-import { statusPublico, mensajePublico, esTimeout } from '../api/errores.mjs';
-import { condensarPorLotes, normalizarEstudio, splitTranscript, validarEstudio } from '../api/study-contract.mjs';
+import { clientLimit, consumeLlamada } from '../server/http-guard.mjs';
+import { statusPublico, mensajePublico, esTimeout } from '../server/errores.mjs';
+import { condensarPorLotes, normalizarEstudio, splitTranscript, validarEstudio } from '../server/study-contract.mjs';
 import handlerEstudiar from '../api/estudiar.js';
 
 function cabeceras(mapa = {}) {

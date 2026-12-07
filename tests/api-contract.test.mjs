@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import {
   clientLimit,
   readBodyWithLimit
-} from '../api/http-guard.mjs';
+} from '../server/http-guard.mjs';
 import {
   condensarPorLotes,
   normalizarEstudio,
   splitTranscript,
   validarEstudio
-} from '../api/study-contract.mjs';
+} from '../server/study-contract.mjs';
 import handlerEstudiar from '../api/estudiar.js';
 import handlerTranscribe from '../api/transcribe.js';
 

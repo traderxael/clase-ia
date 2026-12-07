@@ -4,12 +4,12 @@
   "description": "Graba tus clases, obtén transcripción, resúmenes, notas de estudio, quiz y flashcards con IA. PWA offline-first.",
   "scripts": {
     "test": "npm run check:js && node --test tests/api-contract.test.mjs tests/client-correctness.test.cjs tests/performance.test.cjs tests/service-worker-and-config.test.cjs tests/api-credentials.test.mjs tests/api-hardening.test.mjs tests/inline-handler-security.test.cjs tests/static-integrity.test.cjs tests/study-core-regressions.test.cjs tests/study-core.test.cjs tests/study-session-race.test.cjs tests/study-workbench-ui.test.cjs tests/transcription-checkpoint.test.cjs tests/web-security.test.cjs && node test/study-plan.test.js",
-    "check": "npm run lint && npm test && node --check app.js && node --check study-core.js && node --check study-plan.js && node --check ui-actions.js && node --check sw.js && node --check api/estudiar.js && node --check api/transcribe.js && node --check api/study-contract.mjs && node --check api/http-guard.mjs && node --check api/credenciales.mjs && node --check api/errores.mjs",
+    "check": "npm run lint && npm test && node --check app.js && node --check study-core.js && node --check study-plan.js && node --check ui-actions.js && node --check sw.js && node --check api/estudiar.js && node --check api/transcribe.js && node --check server/study-contract.mjs && node --check server/http-guard.mjs && node --check server/credenciales.mjs && node --check server/errores.mjs",
     "login": "vercel login",
     "dev": "vercel dev",
     "deploy": "vercel deploy --prod --yes",
-    "check:js": "node --check app.js && node --check study-plan.js && node --check study-core.js && node --check ui-actions.js && node --check sw.js && node --check api/transcribe.js && node --check api/estudiar.js && node --check api/study-contract.mjs && node --check api/http-guard.mjs && node --check api/credenciales.mjs && node --check api/errores.mjs",
-    "lint": "eslint app.js study-core.js study-plan.js ui-actions.js sw.js api/ tests/ test/"
+    "check:js": "node --check app.js && node --check study-plan.js && node --check study-core.js && node --check ui-actions.js && node --check sw.js && node --check api/transcribe.js && node --check api/estudiar.js && node --check server/study-contract.mjs && node --check server/http-guard.mjs && node --check server/credenciales.mjs && node --check server/errores.mjs",
+    "lint": "eslint app.js study-core.js study-plan.js ui-actions.js sw.js api/ server/ tests/ test/"
   },
   "keywords": [
     "clases",
