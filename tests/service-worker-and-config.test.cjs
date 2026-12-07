@@ -225,6 +225,16 @@ test('vercel.json no asigna la misma cabecera dos veces a una ruta', () => {
   }
 });
 
+test('api/ declara type=module para que Vercel no compile los entrypoints a CommonJS', () => {
+  // Vercel usa el package.json MAS CERCANO al archivo fuente para decidir el
+  // tipo de modulo. Sin el en api/, Vercel compila el ESM a CommonJS y la
+  // funcion falla al invocarse (500 FUNCTION_INVOCATION_FAILED).
+  const apiPkg = JSON.parse(leer('api', 'package.json'));
+  assert.equal(apiPkg.type, 'module', 'api/package.json debe declarar type=module');
+  const serverPkg = JSON.parse(leer('server', 'package.json'));
+  assert.equal(serverPkg.type, 'module', 'server/package.json debe declarar type=module');
+});
+
 test('api/ solo contiene entrypoints: los auxiliares viven fuera', () => {
   // Vercel crea una funcion serverless por cada archivo fuente en api/. Si los
   // modulos auxiliares estuvieran ahi, quedarian expuestos en rutas publicas
@@ -233,8 +243,8 @@ test('api/ solo contiene entrypoints: los auxiliares viven fuera', () => {
   const enApi = fs.readdirSync(path.join(ROOT, 'api')).filter((n) => !n.startsWith('.'));
   assert.deepEqual(
     enApi.sort(),
-    ['estudiar.js', 'transcribe.js'],
-    'api/ debe contener solo los entrypoints de los endpoints'
+    ['estudiar.js', 'package.json', 'transcribe.js'],
+    'api/ debe contener solo los entrypoints de los endpoints y su package.json'
   );
   for (const auxiliar of ['credenciales.mjs', 'errores.mjs', 'http-guard.mjs', 'study-contract.mjs']) {
     assert.ok(
