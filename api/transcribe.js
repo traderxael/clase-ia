@@ -36,7 +36,7 @@ export default async function handler(req, res) {
 
     // Nunca usar una clave compartida del servidor en un endpoint público.
     const key = boundedText(req.headers['x-groq-key'], MAX_KEY_CHARS);
-    if (!key || /[\\r\\n]/.test(key)) {
+    if (!key || /[\r\n]/.test(key)) {
       return res.status(401).json({ error: 'Configura tu clave de Groq en Ajustes para transcribir audio.' });
     }
 
