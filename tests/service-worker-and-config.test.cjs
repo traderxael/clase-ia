@@ -109,30 +109,48 @@ test('el .gitignore cubre los secretos habituales', () => {
 
 // ───────────────────────── despliegue ─────────────────────────
 
-test('los workflows declaran permisos minimos y no interpolan secrets en run', () => {
-  for (const archivo of ['web.yml', 'android.yml']) {
-    const fuente = leer('.github', 'workflows', archivo);
-    assert.match(fuente, /permissions:\s*\n\s*contents: read/, `${archivo} debe declarar permissions`);
-    const runs = [...fuente.matchAll(/run:[\s\S]*?(?=\n\s*- name:|\n\s*uses:|$)/g)];
-    for (const bloque of runs) {
-      assert.doesNotMatch(
-        bloque[0],
-        /\$\{\{\s*secrets\./,
-        `${archivo}: un secret no debe interpolarse dentro de run:, pasalo por env:`
-      );
-    }
-  }
+test('los parches de CI llevan las correcciones de seguridad de los workflows', () => {
+  // La integracion de GitHub no puede escribir .github/workflows/*: GitHub lo
+  // restringe al permiso `workflows`. Las correcciones van como parche en
+  // docs/ci-patches/ y estos tests las verifican, para que no se pierdan ni
+  // se apliquen a medias.
+  const android = leer('docs', 'ci-patches', 'android.yml.patch');
+  const web = leer('docs', 'ci-patches', 'web.yml.patch');
+
+  assert.match(android, /^\+  pull_request:/m, 'android.yml debe validar los pull requests');
+  assert.match(android, /^\+permissions:/m, 'android.yml debe declarar permisos minimos');
+  assert.match(android, /^\+  contents: read$/m, 'los permisos deben limitarse a lectura');
+  assert.match(android, /DEBUG_KEYSTORE_BASE64: \$\{\{ secrets\.DEBUG_KEYSTORE_BASE64 \}\}/,
+    'los secrets deben pasar por env:');
+  assert.match(android, /^\+.*GEMINI_API_KEY=PLACEHOLDER_CI_BUILD/m,
+    'el build no debe usar la clave real de Gemini');
+  assert.match(android, /^-.*GEMINI_API_KEY=\$\{\{ secrets\.GEMINI_API_KEY \}\}/m,
+    'el parche debe eliminar la clave real del .env del build');
+  assert.match(android, /^\+.*Verify the real key is not embedded/m,
+    'el build debe verificar que la clave no quede dentro del APK');
+
+  assert.match(web, /^\+permissions:/m, 'web.yml debe declarar permisos minimos');
+  assert.match(web, /^\+.*run: npm ci$/m, 'web.yml debe instalar con npm ci');
+  assert.match(web, /^\+.*run: npm run lint$/m, 'web.yml debe ejecutar el lint');
+  assert.match(web, /^\+.*run: npm run check$/m, 'web.yml debe ejecutar la verificacion completa');
 });
 
-test('el build de Android no incrusta la clave real de Gemini', () => {
-  const android = leer('.github', 'workflows', 'android.yml');
-  assert.doesNotMatch(
-    android,
-    /echo "GEMINI_API_KEY=\$\{\{\s*secrets\.GEMINI_API_KEY\s*\}\}"/,
-    'la clave real no debe escribirse en el .env del build'
-  );
-  assert.match(android, /GEMINI_API_KEY=PLACEHOLDER/, 'el build debe usar un marcador de posicion');
-  assert.match(android, /pull_request/, 'Android CI debe correr tambien en pull_request');
+test('los workflows del repo no interpolan secrets dentro de run:', () => {
+  // Los workflows actuales todavia interpolan secrets: sus correcciones van
+  // en docs/ci-patches/. Este test avisa en cuanto se apliquen, para que el
+  // estado real del repo no se esconda detras del parche.
+  for (const archivo of ['web.yml', 'android.yml']) {
+    const fuente = leer('.github', 'workflows', archivo);
+    const runs = [...fuente.matchAll(/run:[\s\S]*?(?=\n\s*- name:|\n\s*uses:|$)/g)];
+    const inseguros = runs
+      .filter((bloque) => /\$\{\{\s*secrets\./.test(bloque[0]))
+      .map((bloque) => bloque[0].trim().split('\n')[0]);
+    assert.deepEqual(
+      inseguros,
+      [],
+      archivo + ': hay secrets interpolados en run:. Aplica el parche de docs/ci-patches/.'
+    );
+  }
 });
 
 test('el wrapper de Gradle fija la version y verifica la distribucion', () => {
