@@ -359,3 +359,17 @@ test('index carga study-core antes de app sin romper la UI existente', () => {
   assert.match(html, /id="backup-input"/);
   assert.match(html, /id="btn-transcribir"/);
 });
+
+
+test('Vercel entrega cabeceras de seguridad sin habilitar APIs de hardware innecesarias', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  const headers = config.headers.find((entry) => entry.source === '/(.*)')?.headers || [];
+  const value = (name) => headers.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value || '';
+
+  assert.match(value('X-Content-Type-Options'), /nosniff/i);
+  assert.equal(value('X-Frame-Options'), 'DENY');
+  assert.match(value('Referrer-Policy'), /strict-origin/i);
+  assert.match(value('Permissions-Policy'), /camera=\(\)/);
+  assert.match(value('Permissions-Policy'), /microphone=\(self\)/);
+  assert.match(value('Strict-Transport-Security'), /max-age=63072000/);
+});
