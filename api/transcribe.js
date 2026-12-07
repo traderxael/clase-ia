@@ -1,13 +1,14 @@
 // Vercel serverless: transcribe audio con Whisper (Groq).
 // Configura en Vercel: GROQ_API_KEY (gratuita en console.groq.com/keys).
 // El cliente envía los bytes crudos del audio con cabeceras x-audio-ext y opcionalmente x-groq-key / x-audio-prompt.
-import { clientLimit, readBodyWithLimit } from './http-guard.mjs';
+import { clientLimit, consumeLlamada, readBodyWithLimit } from './http-guard.mjs';
+import { resolverCredencial, origenPermitido } from './credenciales.mjs';
+import { mensajePublico, statusPublico, esTimeout } from './errores.mjs';
 
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const MAX_BYTES = 24 * 1024 * 1024;
-const MAX_KEY_CHARS = 500;
 const MAX_PROMPT_CHARS = 200;
 const MAX_RESPONSE_TEXT_CHARS = 1_000_000;
 const MAX_LANGUAGE_CHARS = 40;
@@ -30,8 +31,15 @@ export default async function handler(req, res) {
     const audio = await readBodyWithLimit(req, MAX_BYTES);
     if (!audio.length) return res.status(400).json({ error: 'No se recibió audio' });
 
-    const key = boundedText(process.env.GROQ_API_KEY || req.headers['x-groq-key'], MAX_KEY_CHARS);
-    if (!key) return res.status(500).json({ error: 'Falta GROQ_API_KEY. Configúrala en Ajustes o en Vercel.' });
+    if (!origenPermitido(req.headers)) {
+      return res.status(403).json({ error: 'Origen no permitido.' });
+    }
+
+    const credencial = resolverCredencial(req.headers);
+    if (!credencial.ok) {
+      return res.status(credencial.status).json({ error: credencial.error });
+    }
+    const key = credencial.key;
 
     // Lista blanca de extensiones: evita que un header manipulado elija un
     // formato inesperado al reconstruir la URL del audio.
@@ -45,15 +53,22 @@ export default async function handler(req, res) {
     const prompt = boundedText(req.headers['x-audio-prompt'], MAX_PROMPT_CHARS);
     if (prompt) form.append('prompt', prompt);
 
+    const consumo = consumeLlamada('transcribe', limit.key);
+    if (!consumo.allowed) {
+      return res.status(429).json({ error: 'Se alcanzó el límite de transcripciones. Espera un minuto e inténtalo de nuevo.' });
+    }
+
     const r = await fetch(GROQ_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}` },
-      body: form
+      body: form,
+      signal: AbortSignal.timeout(45_000)
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
-      const msg = boundedText(data?.error?.message, 1_000) || `Error de Groq (${r.status})`;
-      return res.status(r.status === 401 ? 401 : 502).json({ error: msg });
+      // El mensaje del proveedor puede filtrar fragmentos de la clave: se
+      // sustituye por uno propio. El status se mapea (429 de cuota -> 429).
+      return res.status(statusPublico(r.status)).json({ error: mensajePublico(r.status, 'la transcripcion') });
     }
     return res.status(200).json({
       texto: boundedText(data.text, MAX_RESPONSE_TEXT_CHARS),
@@ -61,6 +76,9 @@ export default async function handler(req, res) {
       duracion: Number.isFinite(Number(data.duration)) ? Number(data.duration) : 0
     });
   } catch (error) {
+    if (esTimeout(error)) {
+      return res.status(504).json({ error: 'La transcripcion tardo demasiado. Intentalo de nuevo.' });
+    }
     const status = error?.code === 'PAYLOAD_TOO_LARGE'
       ? 413
       : Number.isInteger(error?.status) ? error.status : 500;
