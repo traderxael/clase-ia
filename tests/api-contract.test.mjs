@@ -198,6 +198,47 @@ test('clientLimit prefiere x-real-ip frente a un x-forwarded-for manipulable', (
   assert.equal(result.key, 'ip:198.51.100.21');
 });
 
+test('los endpoints públicos no usan una clave Groq compartida del servidor', async () => {
+  const originalKey = process.env.GROQ_API_KEY;
+  const originalFetch = globalThis.fetch;
+  let providerCalls = 0;
+  process.env.GROQ_API_KEY = 'gsk_server_secret_must_not_be_used';
+  globalThis.fetch = async () => {
+    providerCalls += 1;
+    return new Response('{}', { status: 200 });
+  };
+  const response = () => ({
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; }
+  });
+
+  try {
+    const studyRes = response();
+    await handlerEstudiar({
+      method: 'POST',
+      headers: { host: 'claselab.vercel.app', 'x-real-ip': '203.0.113.81', 'content-type': 'application/json' },
+      body: { transcripcion: 'Texto de prueba con suficiente contenido.' }
+    }, studyRes);
+
+    const audioRes = response();
+    await handlerTranscribe({
+      method: 'POST',
+      headers: { host: 'claselab.vercel.app', 'x-real-ip': '203.0.113.82', 'content-length': '3' },
+      async *[Symbol.asyncIterator]() { yield Buffer.from('abc'); }
+    }, audioRes);
+
+    assert.equal(studyRes.statusCode, 401);
+    assert.equal(audioRes.statusCode, 401);
+    assert.equal(providerCalls, 0, 'No debe llamar al proveedor con la clave compartida del servidor');
+  } finally {
+    if (originalKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = originalKey;
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('los endpoints IA rechazan peticiones cross-origin antes de llamar al proveedor', async () => {
   const response = () => ({
     statusCode: 200,
