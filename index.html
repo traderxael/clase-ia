@@ -6,6 +6,10 @@
   <title>ClaseLab — Estudia con IA</title>
   <meta name="description" content="Graba tus clases, obtén transcripción, resúmenes, notas de estudio, quiz y flashcards con IA." />
   <meta name="theme-color" content="#0f1226" />
+  <!-- CSP de respaldo: vercel.json la envia como cabecera, pero en otros
+       hosting (GitHub Pages, Netlify, servidor propio, WebView Android)
+       no habria politica alguna. La meta tag cubre esos casos. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -16,18 +20,11 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="study-plan.css" />
-  <script>
-    (function () {
-      try {
-        var t = localStorage.getItem('claselab_tema') || 'dark';
-        document.documentElement.setAttribute('data-theme', t);
-      } catch (e) {}
-    })();
-  </script>
+  <script src="theme-boot.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand" onclick="showView('clases')" role="button" tabindex="0">
+    <div class="brand" data-accion="showView" data-args='["clases"]' role="button" tabindex="0">
       <div class="brand-mark">🎙️</div>
       <div class="brand-text">
         <h1>ClaseLab</h1>
@@ -35,8 +32,8 @@
       </div>
     </div>
     <div class="topbar-actions">
-      <button class="icon-btn" id="btn-tema" onclick="toggleTema()" title="Cambiar tema" aria-label="Cambiar tema">🌙</button>
-      <button class="icon-btn" onclick="showView('ajustes')" title="Ajustes" aria-label="Ajustes">⚙️</button>
+      <button class="icon-btn" id="btn-tema" data-accion="toggleTema" title="Cambiar tema" aria-label="Cambiar tema">🌙</button>
+      <button class="icon-btn" data-accion="showView" data-args='["ajustes"]' title="Ajustes" aria-label="Ajustes">⚙️</button>
     </div>
   </header>
 
@@ -47,7 +44,7 @@
       <div class="card onboarding" id="onboarding" hidden>
         <div class="onboarding-top">
           <span class="onboarding-emoji">👋</span>
-          <button class="icon-btn mini" onclick="cerrarOnboarding()" aria-label="Cerrar">✕</button>
+          <button class="icon-btn mini" data-accion="cerrarOnboarding" aria-label="Cerrar">✕</button>
         </div>
         <h3>¡Bienvenido a ClaseLab!</h3>
         <ol class="onboarding-steps">
@@ -56,8 +53,8 @@
           <li>Practica con <b>quiz y flashcards</b>.</li>
         </ol>
         <div class="acciones-row">
-          <button class="btn primary" onclick="cerrarOnboarding();showView('ajustes')">🔑 Configurar clave IA</button>
-          <button class="btn ghost" onclick="cerrarOnboarding()">Empezar</button>
+          <button class="btn primary" data-accion="abrirAjustesDesdeOnboarding">🔑 Configurar clave IA</button>
+          <button class="btn ghost" data-accion="cerrarOnboarding">Empezar</button>
         </div>
       </div>
 
@@ -65,8 +62,8 @@
         <h3>⏸️ Grabación sin terminar</h3>
         <p class="muted" id="draft-info">—</p>
         <div class="acciones-row">
-          <button class="btn primary" onclick="continuarBorrador()">▶️ Continuar</button>
-          <button class="btn danger" onclick="descartarBorrador()">🗑️ Descartar</button>
+          <button class="btn primary" data-accion="continuarBorrador">▶️ Continuar</button>
+          <button class="btn danger" data-accion="descartarBorrador">🗑️ Descartar</button>
         </div>
       </div>
 
@@ -83,16 +80,16 @@
             <option value="conv-inser">🤝 Conv-Inser</option>
           </select>
         </div>
-        <button id="rec-btn" class="rec-btn" onclick="toggleGrabacion()" aria-label="Grabar">
+        <button id="rec-btn" class="rec-btn" data-accion="toggleGrabacion" aria-label="Grabar">
           <span class="rec-inner" id="rec-inner">🎙️</span>
         </button>
         <div class="rec-timer" id="rec-timer">00:00</div>
         <div class="rec-estado" id="rec-estado">Toca el micrófono para empezar</div>
         <div class="nivel" id="nivel" hidden><div class="nivel-fill" id="nivel-fill"></div></div>
         <div class="rec-actions" id="rec-actions" hidden>
-          <button class="btn ghost" id="btn-pausa" onclick="togglePausa()">⏸️ Pausar</button>
-          <button class="btn violet" onclick="marcarMomento()">🔖 Marcar</button>
-          <button class="btn danger" onclick="detenerGrabacion()">⏹️ Terminar</button>
+          <button class="btn ghost" id="btn-pausa" data-accion="togglePausa">⏸️ Pausar</button>
+          <button class="btn violet" data-accion="marcarMomento">🔖 Marcar</button>
+          <button class="btn danger" data-accion="detenerGrabacion">⏹️ Terminar</button>
         </div>
         <div class="rec-info" id="rec-info" hidden>
           <span id="rec-segmentos"></span>
@@ -118,21 +115,21 @@
         <h2>📚 Mis clases</h2>
       </div>
       <div class="search-row">
-        <input id="buscar-input" type="search" placeholder="🔍 Buscar clase…" oninput="renderLista()" />
-        <button class="icon-btn" onclick="document.getElementById('import-input').click()" title="Importar audio" aria-label="Importar audio">📥</button>
-        <input id="import-input" type="file" accept="audio/*" hidden onchange="importarAudio(this)" />
+        <input id="buscar-input" type="search" placeholder="🔍 Buscar clase…" data-accion="buscarClases" data-evento="input" />
+        <button class="icon-btn" data-accion="abrirImportadorAudio" title="Importar audio" aria-label="Importar audio">📥</button>
+        <input id="import-input" type="file" accept="audio/*" hidden data-accion="importarAudio" data-evento="change" data-elem="1" />
       </div>
       <div class="chips-filtro" id="chips-filtro"></div>
       <div id="lista-clases" class="lista"></div>
       <div id="empty-clases" class="empty" hidden>
         <div class="empty-emoji">📖</div>
         <p>Aún no tienes clases grabadas.<br />Ve a <b>Grabar</b> y captura tu primera clase.</p>
-        <button class="btn primary" onclick="showView('grabar')">🎙️ Grabar clase</button>
+        <button class="btn primary" data-accion="showView" data-args='["grabar"]'>🎙️ Grabar clase</button>
       </div>
       <div id="empty-filtro" class="empty" hidden>
         <div class="empty-emoji">🔎</div>
         <p>Ninguna clase coincide con el filtro.</p>
-        <button class="btn ghost" onclick="limpiarFiltros()">Limpiar filtros</button>
+        <button class="btn ghost" data-accion="limpiarFiltros">Limpiar filtros</button>
       </div>
     </section>
 
@@ -140,32 +137,32 @@
     <section id="view-clase" class="view">
       <div class="print-head" id="print-head"></div>
       <div class="detail-head">
-        <button class="icon-btn" onclick="showView('clases')" aria-label="Volver">←</button>
+        <button class="icon-btn" data-accion="showView" data-args='["clases"]' aria-label="Volver">←</button>
         <div class="detail-title-wrap">
-          <h2 id="det-titulo" class="detail-title" onclick="renombrarClase()" title="Toca para renombrar"></h2>
+          <h2 id="det-titulo" class="detail-title" data-accion="renombrarClase" title="Toca para renombrar"></h2>
           <p id="det-meta" class="detail-meta"></p>
         </div>
-        <button class="icon-btn fav-btn" id="btn-fav" onclick="toggleFavoritoAbierta()" title="Favorito" aria-label="Favorito">☆</button>
-        <button class="icon-btn" onclick="borrarClase()" title="Eliminar clase" aria-label="Eliminar">🗑️</button>
+        <button class="icon-btn fav-btn" id="btn-fav" data-accion="toggleFavoritoAbierta" title="Favorito" aria-label="Favorito">☆</button>
+        <button class="icon-btn" data-accion="borrarClase" title="Eliminar clase" aria-label="Eliminar">🗑️</button>
       </div>
 
       <div class="card player-card" id="player-card" hidden>
         <div class="player-row">
-          <button class="player-btn" id="btn-play" onclick="toggleReproduccion()" aria-label="Reproducir">▶️</button><button class="player-skip" onclick="saltarAudio(-15)" title="Retroceder 15 segundos">↶ 15</button><button class="player-skip" onclick="saltarAudio(15)" title="Avanzar 15 segundos">15 ↷</button>
+          <button class="player-btn" id="btn-play" data-accion="toggleReproduccion" aria-label="Reproducir">▶️</button><button class="player-skip" data-accion="saltarAudio" data-args='[-15]' title="Retroceder 15 segundos">↶ 15</button><button class="player-skip" data-accion="saltarAudio" data-args='[15]' title="Avanzar 15 segundos">15 ↷</button>
           <div class="player-info">
             <div class="player-estado" id="player-estado"></div>
             <div class="player-bar"><div id="player-fill"></div></div>
           </div>
-          <button class="icon-btn mini" onclick="borrarSegmentoActual()" title="Eliminar este segmento de audio" aria-label="Eliminar segmento">✂️</button>
-          <button class="player-speed" id="btn-speed" onclick="cambiarVelocidad()" title="Velocidad">1×</button>
+          <button class="icon-btn mini" data-accion="borrarSegmentoActual" title="Eliminar este segmento de audio" aria-label="Eliminar segmento">✂️</button>
+          <button class="player-speed" id="btn-speed" data-accion="cambiarVelocidad" title="Velocidad">1×</button>
         </div>
         <div class="marcas-lista" id="marcas-lista" hidden></div>
       </div>
 
       <div class="card acciones-card">
         <div class="acciones-row">
-          <button class="btn primary" id="btn-transcribir" onclick="transcribirClase()">📝 Transcribir</button>
-          <button class="btn violet" id="btn-estudio" onclick="generarEstudio()">🤖 Generar estudio</button>
+          <button class="btn primary" id="btn-transcribir" data-accion="transcribirClase">📝 Transcribir</button>
+          <button class="btn violet" id="btn-estudio" data-accion="generarEstudio">🤖 Generar estudio</button>
         </div>
         <div class="progreso" id="progreso" hidden>
           <div class="progreso-texto" id="progreso-texto"></div>
@@ -173,52 +170,52 @@
         </div>
         <div class="campos-detalle">
           <input id="tema-input" type="text" placeholder="Enfoque opcional: p. ej. 'solo el capítulo 3'" />
-          <input id="materia-input" type="text" placeholder="📁 Materia (ej. Historia)" onchange="guardarMateria(this.value)" />
+          <input id="materia-input" type="text" placeholder="📁 Materia (ej. Historia)" data-accion="guardarMateria" data-evento="change" data-valor="1" />
         </div>
       </div>
 
       <nav class="tabs" id="tabs">
-        <button class="tab active" data-tab="transcripcion" onclick="setTab('transcripcion')">📄<span>Texto</span></button>
-        <button class="tab" data-tab="resumen" onclick="setTab('resumen')">⭐<span>Resumen</span></button>
-        <button class="tab" data-tab="notas" onclick="setTab('notas')">📝<span>Notas</span></button>
-        <button class="tab" data-tab="quiz" onclick="setTab('quiz')">✅<span>Quiz</span></button>
-        <button class="tab" data-tab="tarjetas" onclick="setTab('tarjetas')">🃏<span>Tarjetas</span></button>
+        <button class="tab active" data-tab="transcripcion" data-accion="setTab" data-args='["transcripcion"]'>📄<span>Texto</span></button>
+        <button class="tab" data-tab="resumen" data-accion="setTab" data-args='["resumen"]'>⭐<span>Resumen</span></button>
+        <button class="tab" data-tab="notas" data-accion="setTab" data-args='["notas"]'>📝<span>Notas</span></button>
+        <button class="tab" data-tab="quiz" data-accion="setTab" data-args='["quiz"]'>✅<span>Quiz</span></button>
+        <button class="tab" data-tab="tarjetas" data-accion="setTab" data-args='["tarjetas"]'>🃏<span>Tarjetas</span></button>
       </nav>
 
       <div class="tab-body">
         <div class="tab-pane" id="tab-transcripcion">
           <div class="pane-actions">
             <div class="buscador-wrap">
-              <input id="buscar-texto" type="search" placeholder="Buscar en el texto…" oninput="buscarEnTexto()" />
+              <input id="buscar-texto" type="search" placeholder="Buscar en el texto…" data-accion="buscarEnTextoDebounced" data-evento="input" />
               <span class="buscador-count" id="buscador-count"></span>
-              <button class="icon-btn mini" onclick="moverBusqueda(-1)" title="Anterior" aria-label="Anterior">↑</button>
-              <button class="icon-btn mini" onclick="moverBusqueda(1)" title="Siguiente" aria-label="Siguiente">↓</button>
+              <button class="icon-btn mini" data-accion="moverBusqueda" data-args='[-1]' title="Anterior" aria-label="Anterior">↑</button>
+              <button class="icon-btn mini" data-accion="moverBusqueda" data-args='[1]' title="Siguiente" aria-label="Siguiente">↓</button>
             </div>
-            <button class="btn mini ghost" onclick="copiarSeccion('transcripcion')">📋</button>
-            <button class="btn mini ghost" onclick="imprimirSeccion('transcripcion')" title="Imprimir / PDF">🖨️</button>
+            <button class="btn mini ghost" data-accion="copiarSeccion" data-args='["transcripcion"]'>📋</button>
+            <button class="btn mini ghost" data-accion="imprimirSeccion" data-args='["transcripcion"]' title="Imprimir / PDF">🖨️</button>
           </div>
           <div class="contenido texto" id="contenido-transcripcion"></div>
         </div>
         <div class="tab-pane" id="tab-resumen" hidden>
           <div class="pane-actions">
-            <button class="btn mini ghost" onclick="copiarSeccion('resumen')">📋 Copiar</button>
-            <button class="btn mini ghost" onclick="imprimirSeccion('resumen')">🖨️ PDF</button>
-            <button class="btn mini ghost" onclick="compartirClase()">📤 Compartir</button>
+            <button class="btn mini ghost" data-accion="copiarSeccion" data-args='["resumen"]'>📋 Copiar</button>
+            <button class="btn mini ghost" data-accion="imprimirSeccion" data-args='["resumen"]'>🖨️ PDF</button>
+            <button class="btn mini ghost" data-accion="compartirClase">📤 Compartir</button>
           </div>
           <div class="contenido" id="contenido-resumen"></div>
         </div>
         <div class="tab-pane" id="tab-notas" hidden>
           <div class="pane-actions">
-            <button class="btn mini ghost" onclick="copiarSeccion('notas')">📋 Copiar</button>
-            <button class="btn mini ghost" onclick="descargarNotas()">⬇️ .md</button>
-            <button class="btn mini ghost" onclick="imprimirSeccion('notas')">🖨️ PDF</button>
+            <button class="btn mini ghost" data-accion="copiarSeccion" data-args='["notas"]'>📋 Copiar</button>
+            <button class="btn mini ghost" data-accion="descargarNotas">⬇️ .md</button>
+            <button class="btn mini ghost" data-accion="imprimirSeccion" data-args='["notas"]'>🖨️ PDF</button>
           </div>
           <div class="contenido notas" id="contenido-notas"></div>
         </div>
         <div class="tab-pane" id="tab-quiz" hidden>
           <div class="quiz-controles" id="quiz-controles" hidden>
-            <label class="check"><input type="checkbox" id="quiz-shuffle" onchange="renderQuiz()" /> 🔀 Barajar</label>
-            <label class="check"><input type="checkbox" id="quiz-solo-falladas" onchange="renderQuiz()" /> ❌ Solo falladas</label>
+            <label class="check"><input type="checkbox" id="quiz-shuffle" data-accion="renderQuiz" data-evento="change" /> 🔀 Barajar</label>
+            <label class="check"><input type="checkbox" id="quiz-solo-falladas" data-accion="renderQuiz" data-evento="change" /> ❌ Solo falladas</label>
             <span class="quiz-progresso" id="quiz-progresso"></span>
           </div>
           <div class="contenido" id="contenido-quiz"></div>
@@ -237,12 +234,12 @@
       </div>
 
       <div class="study-mode-filters" aria-label="Modo de estudio">
-        <button class="study-mode-btn on" data-study-mode="mixto" onclick="setStudyMode('mixto')">🌈 Mixto</button>
-        <button class="study-mode-btn" data-study-mode="flashcard" onclick="setStudyMode('flashcard')">🃏 Flashcards</button>
-        <button class="study-mode-btn" data-study-mode="multiple-choice" onclick="setStudyMode('multiple-choice')">🔘 Opción múltiple</button>
-        <button class="study-mode-btn" data-study-mode="true-false" onclick="setStudyMode('true-false')">✓ Verdadero/Falso</button>
-        <button class="study-mode-btn" data-study-mode="cloze" onclick="setStudyMode('cloze')">⭕ Completar huecos</button>
-        <button class="study-mode-btn" data-study-mode="short-answer" onclick="setStudyMode('short-answer')">✍️ Respuesta corta</button>
+        <button class="study-mode-btn on" data-study-mode="mixto" data-accion="setStudyMode" data-args='["mixto"]'>🌈 Mixto</button>
+        <button class="study-mode-btn" data-study-mode="flashcard" data-accion="setStudyMode" data-args='["flashcard"]'>🃏 Flashcards</button>
+        <button class="study-mode-btn" data-study-mode="multiple-choice" data-accion="setStudyMode" data-args='["multiple-choice"]'>🔘 Opción múltiple</button>
+        <button class="study-mode-btn" data-study-mode="true-false" data-accion="setStudyMode" data-args='["true-false"]'>✓ Verdadero/Falso</button>
+        <button class="study-mode-btn" data-study-mode="cloze" data-accion="setStudyMode" data-args='["cloze"]'>⭕ Completar huecos</button>
+        <button class="study-mode-btn" data-study-mode="short-answer" data-accion="setStudyMode" data-args='["short-answer"]'>✍️ Respuesta corta</button>
       </div>
 
       <div class="card study-start-card">
@@ -250,7 +247,7 @@
           <strong id="study-mode-label">Sesión mixta</strong>
           <div class="muted">Una actividad cada vez · 5–15 min</div>
         </div>
-        <button class="btn primary" id="study-start" onclick="startStudySession()">▶️ Empezar</button>
+        <button class="btn primary" id="study-start" data-accion="startStudySession">▶️ Empezar</button>
       </div>
 
       <div id="study-dashboard" class="card study-dashboard" aria-live="polite"></div>
@@ -258,13 +255,13 @@
       <div id="study-session-panel" class="card study-session-panel" hidden>
         <div class="study-session-meta">
           <strong id="study-session-progress">Actividad 1 de 1</strong>
-          <button class="btn mini danger" id="study-abandon" onclick="abandonStudySession()">✕ Abandonar</button>
+          <button class="btn mini danger" id="study-abandon" data-accion="abandonStudySession">✕ Abandonar</button>
         </div>
         <div id="study-item" class="study-item"></div>
         <div id="study-answer-options" class="study-answer-options"></div>
         <label id="study-answer-label" class="study-answer-label" for="study-answer-input" hidden>Tu respuesta</label>
         <textarea id="study-answer-input" rows="4" hidden></textarea>
-        <button class="btn primary study-submit" id="study-submit" onclick="submitStudyAnswer()">Comprobar respuesta</button>
+        <button class="btn primary study-submit" id="study-submit" data-accion="submitStudyAnswer">Comprobar respuesta</button>
 
         <div id="study-feedback" class="study-feedback" hidden>
           <strong id="study-feedback-text"></strong>
@@ -273,11 +270,11 @@
           <div id="study-self-assessment" class="study-self-assessment" hidden>
             <p>La respuesta es ambigua. Evalúala explícitamente:</p>
             <div class="acciones-row">
-              <button class="btn danger" onclick="submitStudySelfAssessment(false)">❌ Incorrecta</button>
-              <button class="btn primary" onclick="submitStudySelfAssessment(true)">✅ Correcta</button>
+              <button class="btn danger" data-accion="submitStudySelfAssessment" data-args='[false]'>❌ Incorrecta</button>
+              <button class="btn primary" data-accion="submitStudySelfAssessment" data-args='[true]'>✅ Correcta</button>
             </div>
           </div>
-          <button class="btn primary study-next" id="study-next" onclick="advanceStudySession()" hidden>Siguiente</button>
+          <button class="btn primary study-next" id="study-next" data-accion="advanceStudySession" hidden>Siguiente</button>
         </div>
       </div>
     <!-- ══════════ PLAN DE ESTUDIO ══════════ -->
@@ -304,7 +301,7 @@
     <!-- ══════════ EXPORTAR ══════════ -->
     <section id="view-exportar" class="view">
       <div class="section-head"><h2>📦 Para Google Drive</h2><p class="muted">Descarga un paquete ordenado para otra IA, sin claves API.</p></div>
-      <div class="card export-hero"><div class="export-icon">🗂️</div><h3>Paquete de plan de estudios</h3><p class="muted">Incluye horario, materias, guías, transcripciones y un README para crear un plan más completo con imágenes e infografías.</p><button class="btn primary full" onclick="exportStudyPackage()">⬇️ Descargar ZIP para Drive</button></div>
+      <div class="card export-hero"><div class="export-icon">🗂️</div><h3>Paquete de plan de estudios</h3><p class="muted">Incluye horario, materias, guías, transcripciones y un README para crear un plan más completo con imágenes e infografías.</p><button class="btn primary full" data-accion="exportStudyPackage">⬇️ Descargar ZIP para Drive</button></div>
       <div class="card"><h3>Archivos incluidos</h3><div id="export-preview"><p class="muted">Genera el paquete para ver y descargar archivos individuales.</p></div></div>
     </section>
 
@@ -314,22 +311,35 @@
 
       <div class="card">
         <h3>🔑 Clave de Groq</h3>
-        <p class="muted">Necesaria para transcribir y generar estudio. Créala gratis en <b>console.groq.com/keys</b>. Si despliegas en Vercel, también puedes configurarla como variable <b>GROQ_API_KEY</b>.</p>
+        <p class="muted">Necesaria para transcribir y generar estudio. Créala gratis en <b>console.groq.com/keys</b>. Tu clave se queda en este dispositivo y se usa solo para tus llamadas.</p>
         <div class="tema-row">
           <input id="api-key-input" type="password" placeholder="gsk_..." autocomplete="off" />
         </div>
         <div class="acciones-row">
-          <button class="btn primary" onclick="guardarKey()">💾 Guardar</button>
-          <button class="btn ghost" onclick="borrarKey()">🗑️ Borrar</button>
+          <button class="btn primary" data-accion="guardarKey">💾 Guardar</button>
+          <button class="btn ghost" data-accion="borrarKey">🗑️ Borrar</button>
         </div>
         <p class="ok-msg" id="key-estado"></p>
       </div>
 
       <div class="card">
+        <h3>🏷️ Token de la aplicación</h3>
+        <p class="muted">Solo si tu despliegue comparte la cuota del servidor. Déjalo vacío si usas tu propia clave de Groq.</p>
+        <div class="tema-row">
+          <input id="app-token-input" type="password" placeholder="token opcional" autocomplete="off" />
+        </div>
+        <div class="acciones-row">
+          <button class="btn primary" data-accion="guardarAppToken">💾 Guardar</button>
+          <button class="btn ghost" data-accion="borrarAppToken">🗑️ Borrar</button>
+        </div>
+        <p class="ok-msg" id="app-token-estado"></p>
+      </div>
+
+      <div class="card">
         <h3>🎨 Apariencia</h3>
         <div class="segmented" id="seg-tema">
-          <button data-tema="dark" onclick="setTema('dark')">🌙 Oscuro</button>
-          <button data-tema="light" onclick="setTema('light')">☀️ Claro</button>
+          <button data-tema="dark" data-accion="setTema" data-args='["dark"]'>🌙 Oscuro</button>
+          <button data-tema="light" data-accion="setTema" data-args='["light"]'>☀️ Claro</button>
         </div>
       </div>
 
@@ -337,10 +347,10 @@
         <h3>🎚️ Calidad de grabación</h3>
         <p class="muted">Más calidad = audios más pesados. Para clases largas, la estándar es suficiente.</p>
         <div class="segmented col" id="seg-calidad">
-          <button data-br="32000" onclick="setBitrate(32000)">Estándar · 32 kbps</button>
-          <button data-br="48000" onclick="setBitrate(48000)">Buena · 48 kbps</button>
-          <button data-br="64000" onclick="setBitrate(64000)">Alta · 64 kbps</button>
-          <button data-br="96000" onclick="setBitrate(96000)">Máxima · 96 kbps</button>
+          <button data-br="32000" data-accion="setBitrate" data-args='[32000]'>Estándar · 32 kbps</button>
+          <button data-br="48000" data-accion="setBitrate" data-args='[48000]'>Buena · 48 kbps</button>
+          <button data-br="64000" data-accion="setBitrate" data-args='[64000]'>Alta · 64 kbps</button>
+          <button data-br="96000" data-accion="setBitrate" data-args='[96000]'>Máxima · 96 kbps</button>
         </div>
       </div>
 
@@ -353,16 +363,16 @@
         <h3>💾 Copia de seguridad</h3>
         <p class="muted">Exporta tus transcripciones, notas, quiz y tarjetas a un archivo JSON. El audio no se incluye (pesa mucho).</p>
         <div class="acciones-row">
-          <button class="btn primary" onclick="exportarBackup()">⬇️ Exportar</button>
-          <button class="btn ghost" onclick="document.getElementById('backup-input').click()">⬆️ Importar</button>
-          <input id="backup-input" type="file" accept="application/json" hidden onchange="importarBackup(this)" />
+          <button class="btn primary" data-accion="exportarBackup">⬇️ Exportar</button>
+          <button class="btn ghost" data-accion="abrirImportadorBackup">⬆️ Importar</button>
+          <input id="backup-input" type="file" accept="application/json" hidden data-accion="importarBackup" data-evento="change" data-elem="1" />
         </div>
       </div>
 
       <div class="card">
         <h3>📲 Instalar la app</h3>
         <p class="muted">En Android: menú ⋮ del navegador → <b>Añadir a pantalla de inicio</b>. En iPhone: Compartir → <b>Añadir a inicio</b>.</p>
-        <button class="btn primary" id="btn-instalar" onclick="instalarPWA()" hidden>📲 Instalar ahora</button>
+        <button class="btn primary" id="btn-instalar" data-accion="instalarPWA" hidden>📲 Instalar ahora</button>
       </div>
 
       <div class="card">
@@ -378,18 +388,19 @@
   </main>
 
   <nav class="bottom-nav">
-    <button class="nav-btn" id="nav-grabar" onclick="showView('grabar')"><span>🎙️</span>Grabar</button>
-    <button class="nav-btn" id="nav-clases" onclick="showView('clases')"><span>📚</span>Clases</button>
-    <button class="nav-btn" id="nav-estudio" onclick="showView('estudio')"><span>🧠</span>Estudiar</button>
-    <button class="nav-btn active" id="nav-plan" onclick="showView('plan')"><span>🧭</span>Guía</button>
-    <button class="nav-btn" id="nav-horario" onclick="showView('horario')"><span>🗓️</span>Horario</button>
-    <button class="nav-btn" id="nav-escuchar" onclick="showView('escuchar')"><span>🎧</span>Escuchar</button>
-    <button class="nav-btn" id="nav-ajustes" onclick="showView('ajustes')"><span>⚙️</span>Ajustes</button>
+    <button class="nav-btn" id="nav-grabar" data-accion="showView" data-args='["grabar"]'><span>🎙️</span>Grabar</button>
+    <button class="nav-btn" id="nav-clases" data-accion="showView" data-args='["clases"]'><span>📚</span>Clases</button>
+    <button class="nav-btn" id="nav-estudio" data-accion="showView" data-args='["estudio"]'><span>🧠</span>Estudiar</button>
+    <button class="nav-btn active" id="nav-plan" data-accion="showView" data-args='["plan"]'><span>🧭</span>Guía</button>
+    <button class="nav-btn" id="nav-horario" data-accion="showView" data-args='["horario"]'><span>🗓️</span>Horario</button>
+    <button class="nav-btn" id="nav-escuchar" data-accion="showView" data-args='["escuchar"]'><span>🎧</span>Escuchar</button>
+    <button class="nav-btn" id="nav-ajustes" data-accion="showView" data-args='["ajustes"]'><span>⚙️</span>Ajustes</button>
   </nav>
 
   <div id="toast" role="status"></div>
 
   <script src="study-core.js"></script>
+  <script src="ui-actions.js"></script>
   <script src="app.js"></script>
   <script src="study-plan.js"></script>
 </body>

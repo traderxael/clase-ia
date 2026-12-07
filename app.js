@@ -28,6 +28,12 @@ function resetQuizEstado() {
 function resetFlashcardEstado() {
   fcEstado = { idx: 0, sabidas: new Set() };
 }
+// Token de secuencia de la vista de detalle. abrirClase y renderDetalle son
+// async: si el usuario abre la clase A y luego la B, la respuesta de A puede
+// llegar despues y dejar el DOM mostrando A mientras claseAbiertaId es B.
+// Cada apertura incrementa el token y un render obsoleto se descarta.
+let detalleToken = 0;
+
 let studyMode = 'mixto';
 let studySession = null;
 
@@ -144,11 +150,28 @@ function invalidarMaterialPorAudio(rec) {
   rec.estado = 'grabada';
   return invalidateStudyMaterial(rec);
 }
+/* Sanea texto libre del usuario: quita caracteres de control y comillas para
+ * que el dato no pueda romper un contexto de JavaScript si algún día vuelve
+ * a interpolarse en un atributo. La forma canónica es texto plano. */
+function saneaTextoMateria(valor, max) {
+  return String(valor == null ? '' : valor)
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/["'`\\<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max || 40);
+}
+
 function normalizarRegistro(c) {
   if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
   const id = sanitizeRecordId(c.id);
   if (!id || id === '__draft__' || id === '__proto__' || id === 'prototype' || id === 'constructor') return null;
   const str = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : '';
+  // Defence en profondeur: la materia es texto libre del usuario y termina en
+  // data-args. Aunque la delegación ya impide que se interprete como código,
+  // se eliminan comillas y caracteres de control para que el dato sea
+  // seguro en cualquier contexto (filtros, exportaciones, otras salidas).
+  const saneaTexto = (v, max) => saneaTextoMateria(v, max);
   const arr = (v, max) => Array.isArray(v) ? v.filter((x) => x != null).slice(0, max) : [];
   const puntos = arr(c.puntos_clave, 100).filter((x) => ['string', 'number'].includes(typeof x)).map(String);
   const errores = arr(c.errores_comunes, 100).filter((x) => ['string', 'number'].includes(typeof x)).map(String);
@@ -195,7 +218,7 @@ function normalizarRegistro(c) {
     transcripcion: str(c.transcripcion, 2000000), idioma: str(c.idioma, 30),
     resumen: str(c.resumen, 50000), puntos_clave: puntos, conceptos, notas_md: str(c.notas_md, 1000000),
     quiz, flashcards, preguntas_examen: preguntas, errores_comunes: errores,
-    completar_huecos, respuestas_cortas, materia: str(c.materia, 40), favorito: c.favorito === true, marcas,
+    completar_huecos, respuestas_cortas, materia: saneaTexto(c.materia, 40), favorito: c.favorito === true, marcas,
     dominio: {
       quizMejor: Number.isFinite(dominio.quizMejor) ? dominio.quizMejor : null,
       quizHistorial: arr(dominio.quizHistorial, 200).filter((x) => x && typeof x === 'object'),
@@ -238,7 +261,14 @@ function pintarSegTema() {
   if (btn) btn.textContent = t === 'dark' ? '🌙' : '☀️';
   $$('#seg-tema button').forEach((b) => b.classList.toggle('on', b.dataset.tema === t));
 }
-function getBitrate() { return parseInt(localStorage.getItem('claselab_bitrate') || '48000', 10); }
+// Un valor corrupto en localStorage devolvia NaN, y con NaN la comparacion de
+// rotacion de segmentos nunca era cierta: la grabacion crecia sin limite hasta
+// superar el limite de 3.8 MB del endpoint de transcripcion.
+const BITRATES_VALIDOS = [32000, 48000, 64000, 96000];
+function getBitrate() {
+  const valor = parseInt(localStorage.getItem('claselab_bitrate') || '', 10);
+  return BITRATES_VALIDOS.includes(valor) ? valor : 48000;
+}
 function setBitrate(br) {
   localStorage.setItem('claselab_bitrate', String(br));
   pintarSegBitrate();
@@ -250,20 +280,27 @@ function pintarSegBitrate() {
 }
 function segmentMsPara(bitrate) {
   const maxBytes = 3.8 * 1024 * 1024;
-  const seg = Math.floor((maxBytes * 8) / bitrate);
+  const tasa = Number.isFinite(bitrate) && bitrate > 0 ? bitrate : 48000;
+  const seg = Math.floor((maxBytes * 8) / tasa);
   return Math.min(10 * 60 * 1000, Math.max(60000, seg * 1000));
 }
 
 /* ── Markdown mínimo → HTML ── */
+// Escapa por si misma antes de aplicar el markdown: antes el escapado
+// dependia de que md2html hubiera escapado la linea entera antes de llamar.
+// Ese acoplamiento hacia que inlineMd, usada fuera de md2html, devolviera HTML
+// crudo. Ahora es segura por construccion.
 function inlineMd(s) {
-  return s
+  return esc(String(s == null ? '' : s))
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/`(.+?)`/g, '<code>$1</code>')
     .replace(/\*(.+?)\*/g, '<em>$1</em>');
 }
 function md2html(md) {
   if (!md) return '';
-  const s = String(md).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // El escapado lo hace inlineMd en cada rama (ver la nota ahi). Aqui solo
+  // se parte en lineas y se detectan los bloques.
+  const s = String(md);
   const lines = s.split('\n');
   let html = '', enLista = false, enOl = false;
   const cerrarListas = () => {
@@ -284,9 +321,9 @@ function md2html(md) {
       if (enLista) { html += '</ul>'; enLista = false; }
       if (!enOl) { html += '<ol>'; enOl = true; }
       html += `<li>${inlineMd(line.replace(/^\s*\d+[.)]\s+/, ''))}</li>`;
-    } else if (/^\s*&gt;\s?/.test(line)) {
+    } else if (/^\s*>\s?/.test(line)) {
       cerrarListas();
-      html += `<blockquote>${inlineMd(line.replace(/^\s*&gt;\s?/, ''))}</blockquote>`;
+      html += `<blockquote>${inlineMd(line.replace(/^\s*>\s?/, ''))}</blockquote>`;
     } else if (!line.trim()) {
       cerrarListas();
     } else {
@@ -307,15 +344,32 @@ function openDB() {
         req.result.createObjectStore('grabaciones', { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => { db = req.result; resolve(); };
+    req.onsuccess = () => {
+      db = req.result;
+      // Si otra pestana sube la version, esta conexion la bloquea. Sin esto,
+      // la siguiente pestana queda esperando un upgrade que nunca llega.
+      db.onversionchange = () => { db.close(); db = null; };
+      resolve();
+    };
     req.onerror = () => reject(req.error);
+    // Otra pestana mantiene abierta una version anterior: la apertura queda
+    // bloqueada y la promesa no resolvia nunca, dejando la app colgada sin
+    // ningun aviso al usuario.
+    req.onblocked = () => {
+      reject(new Error('Cierra las otras pestanas de ClaseLab para continuar.'));
+    };
   });
 }
-function dbAll() {
+// dbAll(conAudio): conAudio=false omite los Blobs de audio. La lista, los
+// filtros y las estadisticas no los necesitan, y traerlos en cada render
+// cargaba en memoria todo el audio de todas las clases.
+function dbAll(opciones) {
+  const conAudio = !(opciones && opciones.conAudio === false);
   return new Promise((resolve, reject) => {
     const req = db.transaction('grabaciones', 'readonly').objectStore('grabaciones').getAll();
     req.onsuccess = () => resolve((req.result || []).filter((r) => r && r.id !== '__draft__' && /^[A-Za-z0-9_-]{1,100}$/.test(String(r.id))).map((r) => baseRec(Object.assign({}, r, {
-      segmentos: Array.isArray(r.segmentos) ? r.segmentos : [],
+      segmentos: conAudio && Array.isArray(r.segmentos) ? r.segmentos : [],
+      segmentosCount: Number.isSafeInteger(r.segmentosCount) ? r.segmentosCount : (Array.isArray(r.segmentos) ? r.segmentos.length : 0),
       marcas: Array.isArray(r.marcas) ? r.marcas : [],
       puntos_clave: Array.isArray(r.puntos_clave) ? r.puntos_clave : [],
       conceptos: Array.isArray(r.conceptos) ? r.conceptos : [],
@@ -336,16 +390,23 @@ function dbGet(id) {
 }
 function dbPut(rec) {
   return new Promise((resolve, reject) => {
-    const req = db.transaction('grabaciones', 'readwrite').objectStore('grabaciones').put(rec);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    // Se espera a que la TRANSACCION confirme, no a que la peticion termine:
+    // una transaccion puede abortar despues (por ejemplo, al agotar la cuota)
+    // y la promesa resolveria igual, haciendo creer al llamador que escribio.
+    const tx = db.transaction('grabaciones', 'readwrite');
+    tx.objectStore('grabaciones').put(rec);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || new Error('La escritura se abortó'));
+    tx.onerror = () => reject(tx.error || new Error('Error al escribir en la base de datos'));
   });
 }
 function dbDel(id) {
   return new Promise((resolve, reject) => {
-    const req = db.transaction('grabaciones', 'readwrite').objectStore('grabaciones').delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    const tx = db.transaction('grabaciones', 'readwrite');
+    tx.objectStore('grabaciones').delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || new Error('El borrado se abortó'));
+    tx.onerror = () => reject(tx.error || new Error('Error al borrar de la base de datos'));
   });
 }
 function baseRec(extra) {
@@ -390,7 +451,7 @@ async function iniciarGrabacion(esContinuacion) {
     REC.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     });
-  } catch (e) {
+  } catch {
     toast('No se pudo acceder al micrófono. Revisa los permisos.', 'error');
     return;
   }
@@ -694,7 +755,7 @@ async function renderFiltros(recs) {
   if (hayFavs) chips.push({ key: FILTRO_FAV, label: '⭐ Favoritas' });
   materias.forEach((m) => chips.push({ key: 'm:' + m, label: '📁 ' + m }));
   $('#chips-filtro').innerHTML = chips
-    .map((c) => `<button class="chip-filtro ${filtroActivo === c.key ? 'on' : ''}" onclick="setFiltro('${esc(c.key).replace(/'/g, "\\'")}')">${esc(c.label)}</button>`)
+    .map((c) => `<button class="chip-filtro ${filtroActivo === c.key ? 'on' : ''}" data-accion="setFiltro" data-args="${ClaseAcciones.serializaArgs([c.key])}">${esc(c.label)}</button>`)
     .join('');
 }
 function setFiltro(k) { filtroActivo = filtroActivo === k ? '' : k; renderLista(); }
@@ -705,9 +766,26 @@ function limpiarFiltros() {
   renderLista();
 }
 
+/* Busquedas con rebote: sin esto, cada tecla re-renderizaba la lista
+ * completa (y reconstruia el HTML de la transcripcion entera, que puede llegar
+ * a 2.000.000 de caracteres). */
+let temporizadorBusqueda = null;
+let temporizadorTexto = null;
+function buscarClases() {
+  if (temporizadorBusqueda) clearTimeout(temporizadorBusqueda);
+  temporizadorBusqueda = setTimeout(() => { temporizadorBusqueda = null; renderLista(); }, 200);
+}
+function buscarEnTextoDebounced() {
+  if (temporizadorTexto) clearTimeout(temporizadorTexto);
+  temporizadorTexto = setTimeout(() => { temporizadorTexto = null; buscarEnTexto(); }, 200);
+}
+
 async function renderLista() {
   const q = (($('#buscar-input') && $('#buscar-input').value) || '').toLowerCase().trim();
-  let recs = (await dbAll()).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+  // Una sola lectura y sin los Blobs de audio: la lista no los usa, y traerlos
+  // cargaba en memoria todo el audio de todas las clases en cada render.
+  const todos = await dbAll({ conAudio: false });
+  let recs = todos.slice().sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
   await renderFiltros(recs);
   if (filtroActivo === FILTRO_FAV) recs = recs.filter((r) => r.favorito);
   else if (filtroActivo.startsWith('m:')) {
@@ -716,7 +794,7 @@ async function renderLista() {
   }
   if (q) recs = recs.filter((r) => String(r.titulo || '').toLowerCase().includes(q) || String(r.materia || '').toLowerCase().includes(q));
   const cont = $('#lista-clases');
-  const total = (await dbAll()).length;
+  const total = todos.length;
   $('#empty-clases').hidden = total > 0;
   if (!recs.length && total > 0) {
     cont.innerHTML = '';
@@ -785,6 +863,7 @@ async function abrirClase(id) {
   const safeId = sanitizeRecordId(id);
   if (!safeId) { showView('clases'); return; }
   claseAbiertaId = safeId;
+  detalleToken += 1;
   // El quiz y las flashcards se reinician por clase: quizEstado.falladas guarda
   // indices posicionales que no significan nada en otra clase, y no limpiarla
   // hace que "practicar falladas" practique preguntas nunca falladas.
@@ -795,13 +874,21 @@ async function abrirClase(id) {
 }
 
 async function renderDetalle() {
-  const rec = await dbGet(claseAbiertaId);
+  const token = detalleToken;
+  const idSolicitado = claseAbiertaId;
+  const rec = await dbGet(idSolicitado);
+  // Si mientras cargabamos se abrio otra clase, este render ya no es valido:
+  // se descarta para no dejar la vista mostrando la clase equivocada.
+  if (token !== detalleToken || idSolicitado !== claseAbiertaId) return;
   if (!rec) { showView('clases'); return; }
   const fingerprintAnterior = rec.materialFingerprint;
   const versionAnterior = rec.materialVersion;
   invalidateStudyMaterial(rec);
   if (rec.materialFingerprint !== fingerprintAnterior || rec.materialVersion !== versionAnterior) {
     await dbPut(rec);
+    // La escritura tambien es asincrona: hay que volver a comprobar el token
+    // antes de tocar el DOM.
+    if (token !== detalleToken || idSolicitado !== claseAbiertaId) return;
   }
   currentRec = rec;
   terminarPlayer();
@@ -827,7 +914,7 @@ async function guardarMateria(v) {
   if (!currentRec) return;
   const rec = await dbGet(currentRec.id);
   if (!rec) return;
-  rec.materia = String(v || '').trim().slice(0, 40);
+  rec.materia = saneaTextoMateria(v, 40);
   rec.materiaId = typeof window.getSubjectId === 'function' ? window.getSubjectId(rec.materia) : (rec.materiaId || '');
   await dbPut(rec);
   currentRec = rec;
@@ -961,7 +1048,7 @@ function renderMarcas() {
   if (!rec || !rec.marcas || !rec.marcas.length) { cont.hidden = true; return; }
   cont.hidden = false;
   cont.innerHTML = rec.marcas.map((m, i) =>
-    `<button class="marca-chip" onclick="irAMarca(${i})">🔖 ${fmtReloj((m.seg - 1) * 0 + m.t)} ${esc(m.label || '')}</button>`
+    `<button class="marca-chip" data-accion="irAMarca" data-args="${ClaseAcciones.serializaArgs([i])}">🔖 ${fmtReloj((m.seg - 1) * 0 + m.t)} ${esc(m.label || '')}</button>`
   ).join('');
 }
 function irAMarca(i) {
@@ -1116,13 +1203,30 @@ function moverBusqueda(dir) {
 /* ── IA: transcripción ── */
 function getKey() { return localStorage.getItem('claselab_key') || ''; }
 
+/* Token opcional de aplicacion. Solo hace falta si el despliegue comparte la
+ * cuota del servidor (CLASELAB_APP_TOKEN). Con una clave propia en Ajustes no
+ * se usa y puede quedar vacio. */
+function getAppToken() { return localStorage.getItem('claselab_app_token') || ''; }
+
+/* Cabeceras de autorizacion para los endpoints de IA. La clave propia del
+ * usuario tiene prioridad: si existe, el servidor la respeta y no toca la
+ * cuota del operador. */
+function cabecerasAuth(extra) {
+  const cabeceras = Object.assign({}, extra || {});
+  const key = getKey();
+  const token = getAppToken();
+  if (key) cabeceras['x-groq-key'] = key;
+  else if (token) cabeceras['x-app-token'] = token;
+  return cabeceras;
+}
+
 async function transcribirClase() {
   if (ocupadoIA) return;
   const rec = await dbGet(claseAbiertaId);
   if (!rec) return;
   const segmentos = Array.isArray(rec.segmentos) ? rec.segmentos : [];
   if (!segmentos.length) { toast('No hay audio para transcribir.', 'error'); return; }
-  if (!getKey()) { toast('Configura tu clave de Groq en Ajustes 🔑', 'error'); showView('ajustes'); return; }
+  if (!getKey() && !getAppToken()) { toast('Configura tu clave de Groq o el token de la app en Ajustes 🔑', 'error'); showView('ajustes'); return; }
   // Cada ejecución procesa todos los segmentos desde cero. Si un intento previo
   // falló a mitad de camino, limpiar el texto evita duplicarlo al reintentar.
   rec.transcripcion = '';
@@ -1148,11 +1252,10 @@ async function transcribirClase() {
       prog.classList.remove('indeterminado');
       $('#progreso-texto').textContent = `Transcribiendo segmento ${i + 1} de ${segmentos.length}…`;
       $('#progreso-fill').style.width = Math.round((i / segmentos.length) * 100) + '%';
-      const headers = {
+      const headers = cabecerasAuth({
         'Content-Type': 'application/octet-stream',
-        'x-audio-ext': rec.ext || 'webm',
-        'x-groq-key': getKey()
-      };
+        'x-audio-ext': rec.ext || 'webm'
+      });
       if (rec.materia) headers['x-audio-prompt'] = 'Clase de ' + rec.materia;
       const r = await fetch('/api/transcribe', { method: 'POST', headers, body: segmentos[i] });
       const d = await r.json().catch(() => ({}));
@@ -1167,7 +1270,11 @@ async function transcribirClase() {
     haptic(30);
     toast('Transcripción completa ✓', 'ok');
   } catch (e) {
-    rec.estado = 'transcribiendo';
+    // El estado 'transcribiendo' se persistia aqui y solo un reintento exitoso
+    // lo cambiaba: tras un fallo de red o de cuota la clase quedaba
+    // permanentemente mal etiquetada. Se restaura el estado real segun lo
+    // que se haya conseguido transcribir.
+    rec.estado = rec.transcripcion ? 'transcrita' : 'grabada';
     await dbPut(rec).catch(() => {});
     toast(String(e.message || e), 'error');
   } finally {
@@ -1185,7 +1292,7 @@ async function generarEstudio() {
   const rec = await dbGet(claseAbiertaId);
   if (!rec) return;
   if (!rec.transcripcion) { toast('Primero transcribe la clase.', 'error'); return; }
-  if (!getKey()) { toast('Configura tu clave de Groq en Ajustes 🔑', 'error'); showView('ajustes'); return; }
+  if (!getKey() && !getAppToken()) { toast('Configura tu clave de Groq o el token de la app en Ajustes 🔑', 'error'); showView('ajustes'); return; }
   ocupadoIA = true;
   $('#btn-transcribir').disabled = true;
   $('#btn-estudio').disabled = true;
@@ -1200,7 +1307,7 @@ async function generarEstudio() {
     if (largo) {
       const rc = await fetch('/api/estudiar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-groq-key': getKey() },
+        headers: cabecerasAuth({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ transcripcion: texto, modo: 'condensar' })
       });
       const dc = await rc.json().catch(() => ({}));
@@ -1211,7 +1318,7 @@ async function generarEstudio() {
     }
     const r = await fetch('/api/estudiar', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-groq-key': getKey() },
+      headers: cabecerasAuth({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ transcripcion: texto, tema: ($('#tema-input') ? $('#tema-input').value.trim() : ''), materia: rec.materia || '', idioma: rec.idioma || '' })
     });
     const d = await r.json().catch(() => ({}));
@@ -1238,12 +1345,20 @@ async function generarEstudio() {
     currentTab = 'resumen';
   } catch (e) {
     toast(String(e.message || e), 'error');
+  } finally {
+    // El limpiado va en el finally: si renderLista() o renderDetalle() rechaza,
+    // la promesa rechazaba sin observarse, la barra se quedaba visible y
+    // ocupadoIA seguia en true, bloqueando las siguientes operaciones de IA.
+    prog.hidden = true;
+    $('#progreso-fill').style.width = '0%';
+    ocupadoIA = false;
+    try {
+      await renderLista();
+      await renderDetalle();
+    } catch (e2) {
+      toast('No se pudo refrescar la vista: ' + String(e2.message || e2), 'error');
+    }
   }
-  prog.hidden = true;
-  $('#progreso-fill').style.width = '0%';
-  ocupadoIA = false;
-  await renderLista();
-  await renderDetalle();
 }
 
 /* ── Quiz interactivo ── */
@@ -1283,7 +1398,7 @@ function renderQuiz() {
     html += `<div class="quiz-pregunta" id="qp-${qi}">
       <div class="quiz-num">Pregunta ${pos + 1} de ${indices.length}${q.tipo === 'vf' ? ' · V/F' : ''}</div>
       <div class="quiz-texto">${esc(q.pregunta || '')}</div>
-      <div class="quiz-opciones">${opciones.map((o, oi) => `<button class="quiz-op" onclick="responderQuiz(${qi},${oi})">${esc(o)}</button>`).join('')}</div>
+      <div class="quiz-opciones">${opciones.map((o, oi) => `<button class="quiz-op" data-accion="responderQuiz" data-args="${ClaseAcciones.serializaArgs([qi, oi])}">${esc(o)}</button>`).join('')}</div>
     </div>`;
   });
   html += `<div class="quiz-score" id="quiz-score" hidden></div>`;
@@ -1332,8 +1447,8 @@ function finalizarQuiz(total) {
     <div class="score-grande">${bien}/${total}</div>
     <div class="score-detalle">${msg}</div>
     <div class="score-acciones">
-      <button class="btn primary" onclick="renderQuiz()">🔄 Reintentar</button>
-      ${quizEstado.falladas.size ? `<button class="btn violet" onclick="soloFalladasQuiz()">❌ Practicar falladas (${quizEstado.falladas.size})</button>` : ''}
+      <button class="btn primary" data-accion="renderQuiz">🔄 Reintentar</button>
+      ${quizEstado.falladas.size ? `<button class="btn violet" data-accion="soloFalladasQuiz">❌ Practicar falladas (${quizEstado.falladas.size})</button>` : ''}
     </div>`;
   const rec = currentRec;
   if (rec) {
@@ -1379,7 +1494,7 @@ function pintarFlashcard() {
       <div class="quiz-score">
         <div class="score-grande">${n}/${total}</div>
         <div class="score-detalle">${msg}</div>
-        <div class="score-acciones"><button class="btn primary" onclick="reiniciarMazo()">🔄 Reiniciar mazo</button></div>
+        <div class="score-acciones"><button class="btn primary" data-accion="reiniciarMazo">🔄 Reiniciar mazo</button></div>
       </div>`;
     return;
   }
@@ -1387,15 +1502,15 @@ function pintarFlashcard() {
   cont.innerHTML = `
     <div class="fc-progreso">Tarjeta ${fcEstado.idx + 1} de ${total} · ✅ ${fcEstado.sabidas.size} sabidas</div>
     <div class="fc-zona">
-      <div class="fc-card" id="fc-card" onclick="this.classList.toggle('volteada')">
+      <div class="fc-card" id="fc-card" data-accion="voltearTarjeta" data-elem="1">
         <div class="fc-cara fc-frente">${esc(c.frente || '')}</div>
         <div class="fc-cara fc-reverso">${esc(c.reverso || '')}</div>
       </div>
     </div>
     <div class="fc-hint">Toca la tarjeta para ver la respuesta</div>
     <div class="fc-acciones">
-      <button class="btn danger" onclick="responderTarjeta(false)">❌ No la sé</button>
-      <button class="btn primary" onclick="responderTarjeta(true)">✅ La sé</button>
+      <button class="btn danger" data-accion="responderTarjeta" data-args='[false]'>❌ No la sé</button>
+      <button class="btn primary" data-accion="responderTarjeta" data-args='[true]'>✅ La sé</button>
     </div>`;
 }
 
@@ -1553,7 +1668,7 @@ async function startStudySession(mode) {
   let fallo = false;
   try {
     recs = await registrosEstudio();
-  } catch (e) {
+  } catch {
     fallo = true;
   }
   if (fallo) {
@@ -1595,7 +1710,7 @@ function renderStudyItem() {
   if (self) self.hidden = true;
   if (next) next.hidden = true;
   if (item.mode === 'flashcard') {
-    if (options) options.innerHTML = '<button class="btn primary" type="button" onclick="revealStudyCard()">👀 Revelar respuesta</button>';
+    if (options) options.innerHTML = '<button class="btn primary" type="button" data-accion="revealStudyCard">👀 Revelar respuesta</button>';
     if (submit) submit.hidden = true;
   } else if (item.mode === 'multiple-choice' || item.mode === 'true-false') {
     if (options) options.innerHTML = (Array.isArray(item.options) ? item.options : []).map((option, index) =>
@@ -1876,7 +1991,11 @@ async function renderAjustes() {
   const input = $('#api-key-input');
   if (input && document.activeElement !== input) input.value = getKey();
   const estado = $('#key-estado');
-  estado.textContent = getKey() ? '✓ Clave guardada en este dispositivo' : '';
+  if (estado) estado.textContent = getKey() ? '✓ Clave guardada en este dispositivo' : '';
+  const tokenInput = $('#app-token-input');
+  if (tokenInput && document.activeElement !== tokenInput) tokenInput.value = getAppToken();
+  const tokenEstado = $('#app-token-estado');
+  if (tokenEstado) tokenEstado.textContent = getAppToken() ? '✓ Token guardado en este dispositivo' : '';
   const recs = await dbAll();
   const totalMs = recs.reduce((s, r) => s + (r.duracion || 0), 0);
   const conEstudio = recs.filter((r) => r.estado === 'estudio').length;
@@ -1912,11 +2031,41 @@ function borrarKey() {
   toast('Clave borrada', 'ok');
   renderAjustes();
 }
+function guardarAppToken() {
+  const v = $('#app-token-input').value.trim();
+  if (!v) { toast('Pega el token de la aplicación primero.', 'error'); return; }
+  localStorage.setItem('claselab_app_token', v);
+  toast('Token guardado ✓', 'ok');
+  renderAjustes();
+}
+function borrarAppToken() {
+  localStorage.removeItem('claselab_app_token');
+  $('#app-token-input').value = '';
+  toast('Token borrado', 'ok');
+  renderAjustes();
+}
 
 /* ── Onboarding ── */
 function cerrarOnboarding() {
   localStorage.setItem('claselab_onboarded', '1');
   $('#onboarding').hidden = true;
+}
+function abrirAjustesDesdeOnboarding() {
+  cerrarOnboarding();
+  showView('ajustes');
+}
+
+/* ── Acciones que antes eran expresiones inline ── */
+function abrirImportadorAudio() {
+  const input = $('#import-input');
+  if (input) input.click();
+}
+function abrirImportadorBackup() {
+  const input = $('#backup-input');
+  if (input) input.click();
+}
+function voltearTarjeta(elemento) {
+  if (elemento) elemento.classList.toggle('volteada');
 }
 
 /* ── PWA ── */
@@ -1954,7 +2103,7 @@ window.addEventListener('beforeunload', (e) => {
 (async function init() {
   pintarSegTema();
   pintarSegBitrate();
-  try { await openDB(); } catch (e) { toast('Error al abrir la base de datos local.', 'error'); }
+  try { await openDB(); } catch { toast('Error al abrir la base de datos local.', 'error'); }
   if (!localStorage.getItem('claselab_onboarded')) $('#onboarding').hidden = false;
   await renderLista();
   await mostrarBorrador();
