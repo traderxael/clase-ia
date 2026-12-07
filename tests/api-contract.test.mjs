@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   clientLimit,
+  isCrossOriginRequest,
   readBodyWithLimit
 } from '../api/http-guard.mjs';
 import {
@@ -180,6 +181,21 @@ test('clientLimit usa una IP acotada, agrupa por IP y degrada en memoria sin lan
   assert.equal(other.key, 'ip:198.51.100.7');
   assert.equal(typeof first.limited, 'boolean');
   assert.doesNotThrow(() => clientLimit({ headers: { get() { throw new Error('hostil'); } } }));
+});
+
+test('isCrossOriginRequest bloquea origen externo y permite same-origin o clientes sin Origin', () => {
+  assert.equal(isCrossOriginRequest({ headers: { origin: 'https://evil.example', host: 'claselab.vercel.app' } }), true);
+  assert.equal(isCrossOriginRequest({ headers: { origin: 'https://claselab.vercel.app', host: 'claselab.vercel.app' } }), false);
+  assert.equal(isCrossOriginRequest({ headers: { 'sec-fetch-site': 'cross-site', host: 'claselab.vercel.app' } }), true);
+  assert.equal(isCrossOriginRequest({ headers: { host: 'claselab.vercel.app' } }), false);
+  assert.equal(isCrossOriginRequest({ headers: { origin: 'not a url', host: 'claselab.vercel.app' } }), true);
+});
+
+test('clientLimit prefiere x-real-ip frente a un x-forwarded-for manipulable', () => {
+  const result = clientLimit({
+    headers: { 'x-real-ip': '198.51.100.21', 'x-forwarded-for': '203.0.113.99' }
+  }, { prefix: 'trusted-ip-test' });
+  assert.equal(result.key, 'ip:198.51.100.21');
 });
 
 test('readBodyWithLimit rechaza durante la lectura un cuerpo mayor a 24 MB', async () => {
