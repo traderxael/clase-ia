@@ -1,0 +1,6 @@
+{
+  "name": "claselab-api",
+  "private": true,
+  "type": "module",
+  "description": "Endpoints serverless de ClaseLab (ESM). El scope type=module evita que Node tenga que adivinar el tipo de modulo de estos archivos."
+}
