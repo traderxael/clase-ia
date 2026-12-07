@@ -159,7 +159,7 @@ export default async function handler(req, res) {
     // Nunca usar una clave compartida del servidor en un endpoint público.
     // Cada persona aporta su propia clave desde Ajustes (BYOK).
     const key = boundedText(req.headers['x-groq-key'], 500);
-    if (!key || /[\\r\\n]/.test(key)) {
+    if (!key || /[\r\n]/.test(key)) {
       return res.status(401).json({ error: 'Configura tu clave de Groq en Ajustes para usar la IA.' });
     }
 
