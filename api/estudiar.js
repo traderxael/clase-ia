@@ -1,5 +1,5 @@
 // Vercel serverless: genera material de estudio con Llama 3.3 70B (Groq).
-import { clientLimit } from './http-guard.mjs';
+import { clientLimit, isCrossOriginRequest } from './http-guard.mjs';
 import { condensarPorLotes, normalizarEstudio, splitTranscript, validarEstudio } from './study-contract.mjs';
 // Entrada: { transcripcion, tema?, materia?, idioma?, modo?: 'condensar' }
 // Salida:  { resumen, puntos_clave[], conceptos[], notas_md, quiz[], flashcards[], preguntas_examen[], errores_comunes[] }
@@ -47,6 +47,7 @@ async function groqChat(key, messages, opts) {
   const r = await fetch(GROQ_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(50_000),
     body: JSON.stringify(Object.assign({
       model: MODEL,
       temperature: 0.4,
@@ -127,6 +128,10 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Usa POST' });
 
   try {
+    if (isCrossOriginRequest(req)) {
+      return res.status(403).json({ error: 'Solicitud de origen no permitido.' });
+    }
+
     const limit = clientLimit(req, { prefix: 'estudiar' });
     if (limit.limited) {
       return res.status(429).json({ error: 'Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo.' });
@@ -177,7 +182,9 @@ export default async function handler(req, res) {
       batchesTotal
     });
   } catch (error) {
-    const status = Number.isInteger(error?.status) ? error.status : 500;
+    const status = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+      ? 504
+      : Number.isInteger(error?.status) ? error.status : 500;
     return res.status(status).json({ error: boundedText(error?.message || error, 1_000) || 'Error interno de la API' });
   }
 }
