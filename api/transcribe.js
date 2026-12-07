@@ -1,7 +1,7 @@
 // Vercel serverless: transcribe audio con Whisper (Groq).
 // Configura en Vercel: GROQ_API_KEY (gratuita en console.groq.com/keys).
 // El cliente envía los bytes crudos del audio con cabeceras x-audio-ext y opcionalmente x-groq-key / x-audio-prompt.
-import { clientLimit, readBodyWithLimit } from './http-guard.mjs';
+import { clientLimit, isCrossOriginRequest, readBodyWithLimit } from './http-guard.mjs';
 
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
 
@@ -22,6 +22,10 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Usa POST' });
 
   try {
+    if (isCrossOriginRequest(req)) {
+      return res.status(403).json({ error: 'Solicitud de origen no permitido.' });
+    }
+
     const limit = clientLimit(req, { prefix: 'transcribe' });
     if (limit.limited) {
       return res.status(429).json({ error: 'Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo.' });
@@ -48,7 +52,8 @@ export default async function handler(req, res) {
     const r = await fetch(GROQ_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}` },
-      body: form
+      body: form,
+      signal: AbortSignal.timeout(50_000)
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
@@ -63,7 +68,9 @@ export default async function handler(req, res) {
   } catch (error) {
     const status = error?.code === 'PAYLOAD_TOO_LARGE'
       ? 413
-      : Number.isInteger(error?.status) ? error.status : 500;
+      : error?.name === 'TimeoutError' || error?.name === 'AbortError'
+        ? 504
+        : Number.isInteger(error?.status) ? error.status : 500;
     return res.status(status).json({ error: boundedText(error?.message || error, 1_000) || 'Error interno de la API' });
   }
 }
