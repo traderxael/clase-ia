@@ -12,7 +12,7 @@ ClaseLab tiene dos clientes con capacidades distintas. La documentación de este
 - Usa `study-core.js` como núcleo determinista compartido entre el navegador y las pruebas Node.
 - La interfaz web incluye el flujo de estudio activo: flashcards, opción múltiple, verdadero/falso, completar huecos y respuesta corta.
 - El estado de repaso (SRS) se calcula y persiste por actividad, no por clase completa. El material generado lleva versión y fingerprint; si cambia, se invalida el progreso incompatible.
-- Las llamadas de IA requieren una clave configurada por la persona usuaria o una variable `GROQ_API_KEY` en el despliegue. Las pruebas de este repositorio no llaman a IA ni consumen credenciales.
+- Las llamadas de IA requieren que cada persona configure su propia clave de Groq en Ajustes. No se usa una clave compartida del servidor porque estos endpoints son públicos. Las pruebas no llaman a IA ni consumen credenciales.
 
 ### Android (fuera de esta entrega)
 
@@ -87,9 +87,10 @@ npm run check
   detrás de otro proxy, verifica qué cabecera establece de forma confiable la
   plataforma antes de cambiar esta prioridad.
 - Las llamadas al proveedor tienen un timeout de 50 segundos. Las claves siguen
-  pudiendo llegar desde el cliente mediante `x-groq-key` o configurarse como
-  `GROQ_API_KEY` en el servidor; no se debe tratar la API pública como un
-  proxy privado de credenciales.
+  llegando desde el cliente mediante `x-groq-key`. Los endpoints ya no usan
+  `GROQ_API_KEY` del servidor: una clave compartida en una API pública permitiría
+  que terceros consumieran la cuota del propietario. Cada usuario configura su
+  propia clave desde Ajustes.
 - La CSP conserva `script-src-attr 'unsafe-inline'` porque la interfaz actual
   usa manejadores `onclick`/atributos inline en muchas pantallas. Retirarlo sin
   migrar esos manejadores rompería interacciones. La siguiente fase de
