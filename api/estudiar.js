@@ -1,8 +1,8 @@
 // Vercel serverless: genera material de estudio con Llama 3.3 70B (Groq).
-import { clientLimit, consumeLlamada } from './http-guard.mjs';
-import { resolverCredencial, origenPermitido } from './credenciales.mjs';
-import { errorPublico, esTimeout } from './errores.mjs';
-import { condensarPorLotes, normalizarEstudio, splitTranscript, validarEstudio } from './study-contract.mjs';
+import { clientLimit, consumeLlamada } from '../server/http-guard.mjs';
+import { resolverCredencial, origenPermitido } from '../server/credenciales.mjs';
+import { errorPublico, esTimeout } from '../server/errores.mjs';
+import { condensarPorLotes, normalizarEstudio, splitTranscript, validarEstudio } from '../server/study-contract.mjs';
 // Entrada: { transcripcion, tema?, materia?, idioma?, modo?: 'condensar' }
 // Salida:  { resumen, puntos_clave[], conceptos[], notas_md, quiz[], flashcards[], preguntas_examen[], errores_comunes[] }
 export const config = { maxDuration: 120 };

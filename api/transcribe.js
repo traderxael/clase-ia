@@ -1,9 +1,9 @@
 // Vercel serverless: transcribe audio con Whisper (Groq).
 // Configura en Vercel: GROQ_API_KEY (gratuita en console.groq.com/keys).
 // El cliente envía los bytes crudos del audio con cabeceras x-audio-ext y opcionalmente x-groq-key / x-audio-prompt.
-import { clientLimit, consumeLlamada, readBodyWithLimit } from './http-guard.mjs';
-import { resolverCredencial, origenPermitido } from './credenciales.mjs';
-import { mensajePublico, statusPublico, esTimeout } from './errores.mjs';
+import { clientLimit, consumeLlamada, readBodyWithLimit } from '../server/http-guard.mjs';
+import { resolverCredencial, origenPermitido } from '../server/credenciales.mjs';
+import { mensajePublico, statusPublico, esTimeout } from '../server/errores.mjs';
 
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
 
