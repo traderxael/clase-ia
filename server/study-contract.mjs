@@ -176,7 +176,12 @@ export async function condensarPorLotes(texto, condenser, options = {}) {
   const fragments = splitTranscript(texto, maxChars);
   if (!fragments.length) throw new Error('La transcripción está vacía');
   if (fragments.length > maxBatches) {
-    throw new Error(`La transcripción requiere ${fragments.length} lotes y supera el máximo de ${maxBatches}; divídela en segmentos más cortos`);
+    // Con status 413 el cliente puede distinguir "demasiado grande" de un
+    // fallo del servidor. Sin esto, el handler lo mapeaba a 500.
+    throw Object.assign(
+      new Error(`La transcripción requiere ${fragments.length} lotes y supera el máximo de ${maxBatches}; divídela en segmentos más cortos`),
+      { status: 413 }
+    );
   }
 
   const results = [];

@@ -1,0 +1,6 @@
+{
+  "name": "claselab-api",
+  "private": true,
+  "type": "module",
+  "description": "Entry points de los endpoints serverless. El type=module hace que Vercel los trate como ESM nativo en vez de compilarlos a CommonJS. Los modulos compartidos viven en server/, fuera de api/, para que Vercel no los convierta en funciones publicas."
+}

@@ -19,4 +19,31 @@ captures/
 .externalNativeBuild/
 .cxx/
 
+# Secretos: cubrir las variantes y los formatos habituales de keystore.
+# .env ya estaba cubierto arriba, pero las variantes (.env.local, .env.production)
+# no lo estaban y si contienen secretos reales.
+.env.*
+!.env.example
+!.env.web.example
+*.jks
+*.p12
+*.pem
+*.key
+*.p8
+*.keystore
+!debug.keystore
+google-services.json
+
+# El wrapper JAR de Gradle se descarga y se verifica con
+# gradle/wrapper/instalar-wrapper.sh: es un binario y aqui se versiona texto.
+gradle/wrapper/gradle-wrapper.jar
+
+# Node / TypeScript
+*.tsbuildinfo
+.npm/
+
+# Sistema
+.DS_Store
+Thumbs.db
+
 dist/
