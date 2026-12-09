@@ -140,7 +140,7 @@ class GeminiAiService {
         val responseBody = response.body?.string() ?: ""
 
         if (!response.isSuccessful) {
-            Log.e("GeminiAiService", "Error transcribiendo: HTTP ${response.code} $responseBody")
+            Log.e("GeminiAiService", "Error transcribiendo: HTTP ${response.code}")
             throw IllegalStateException("Error al transcribir: ${extractErrorMessage(responseBody, response.code)}")
         }
 

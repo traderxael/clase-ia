@@ -12,7 +12,7 @@ ClaseLab tiene dos clientes con capacidades distintas. La documentación de este
 - Usa `study-core.js` como núcleo determinista compartido entre el navegador y las pruebas Node.
 - La interfaz web incluye el flujo de estudio activo: flashcards, opción múltiple, verdadero/falso, completar huecos y respuesta corta.
 - El estado de repaso (SRS) se calcula y persiste por actividad, no por clase completa. El material generado lleva versión y fingerprint; si cambia, se invalida el progreso incompatible.
-- Las llamadas de IA requieren una clave configurada por la persona usuaria o una variable `GROQ_API_KEY` en el despliegue. Las pruebas de este repositorio no llaman a IA ni consumen credenciales.
+- Las llamadas de IA requieren que cada persona configure su propia clave de Groq en Ajustes. No se usa una clave compartida del servidor porque estos endpoints son públicos. Las pruebas no llaman a IA ni consumen credenciales.
 
 ### Android (fuera de esta entrega)
 
@@ -72,6 +72,31 @@ npm run check
 - No se incluyen claves, `.env` ni secretos en las pruebas.
 - `vercel.json` describe únicamente la superficie de hosting/configuración web; no implica que el cliente Android se despliegue ahí.
 - El rate limit de los endpoints web es best-effort y no sustituye autenticación ni un WAF de producción.
+
+## Seguridad y límites operativos
+
+- Los endpoints de IA rechazan solicitudes de navegador con origen distinto y
+  solicitudes marcadas como `cross-site`. Esto reduce el riesgo de CSRF, pero
+  **no es autenticación**: un cliente externo puede llamar directamente a una
+  API pública.
+- El limitador actual es local al proceso serverless. Es una defensa best-effort,
+  no un límite global fiable entre instancias; para producción con tráfico real
+  conviene añadir un almacén compartido (por ejemplo, Redis/KV) y una política
+  de cuota por usuario.
+- En Vercel se prioriza `x-real-ip` para la clave del limitador. Si se despliega
+  detrás de otro proxy, verifica qué cabecera establece de forma confiable la
+  plataforma antes de cambiar esta prioridad.
+- Las llamadas al proveedor tienen un timeout de 50 segundos. Las claves siguen
+  llegando desde el cliente mediante `x-groq-key`. Los endpoints ya no usan
+  `GROQ_API_KEY` del servidor: una clave compartida en una API pública permitiría
+  que terceros consumieran la cuota del propietario. Cada usuario configura su
+  propia clave desde Ajustes.
+- La CSP conserva `script-src-attr 'unsafe-inline'` porque la interfaz actual
+  usa manejadores `onclick`/atributos inline en muchas pantallas. Retirarlo sin
+  migrar esos manejadores rompería interacciones. La siguiente fase de
+  endurecimiento debe migrarlos a listeners externos y luego eliminar esa
+  excepción.
+- Android ya no registra cuerpos completos de error del proveedor en Logcat.
 
 ## Estado de la entrega
 

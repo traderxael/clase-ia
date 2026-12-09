@@ -21,11 +21,33 @@ function normalizeIp(value) {
   return 'desconocida';
 }
 
+/**
+ * Defensa CSRF básica para endpoints consumidos por la PWA.
+ * No sustituye autenticación: clientes no navegador pueden omitir Origin.
+ */
+export function isCrossOriginRequest(req) {
+  const fetchSite = headerValue(req?.headers, 'sec-fetch-site').toLowerCase();
+  if (fetchSite === 'cross-site') return true;
+
+  const origin = headerValue(req?.headers, 'origin');
+  if (!origin) return false;
+
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const requestHost = headerValue(req?.headers, 'host').toLowerCase();
+    return !requestHost || originHost !== requestHost;
+  } catch {
+    return true;
+  }
+}
+
 export function clientLimit(req, options = {}) {
   const prefix = String(options.prefix || RATE_PREFIX).replace(/[^a-z0-9_-]/gi, '').slice(0, 32) || RATE_PREFIX;
+  // En Vercel, x-real-ip lo establece la plataforma. No priorizar
+  // x-forwarded-for, cuyo primer elemento puede venir controlado por el cliente.
   const key = `ip:${normalizeIp(
-    headerValue(req?.headers, 'x-forwarded-for')
-    || headerValue(req?.headers, 'x-real-ip')
+    headerValue(req?.headers, 'x-real-ip')
+    || headerValue(req?.headers, 'x-forwarded-for')
     || req?.socket?.remoteAddress
   )}`;
   const now = Date.now();
@@ -88,19 +110,14 @@ export async function readBodyWithLimit(req, maxBytes) {
 
   const chunks = [];
   let total = 0;
-  try {
-    for await (const chunk of req) {
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      total += buffer.length;
-      if (total > maxBytes) {
-        destroyBody(req);
-        throw tooLargeError(maxBytes);
-      }
-      chunks.push(buffer);
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buffer.length;
+    if (total > maxBytes) {
+      destroyBody(req);
+      throw tooLargeError(maxBytes);
     }
-  } catch (error) {
-    if (error?.code === 'PAYLOAD_TOO_LARGE') throw error;
-    throw error;
+    chunks.push(buffer);
   }
   return Buffer.concat(chunks, total);
 }

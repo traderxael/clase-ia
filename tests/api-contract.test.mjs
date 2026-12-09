@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   clientLimit,
+  isCrossOriginRequest,
   readBodyWithLimit
 } from '../api/http-guard.mjs';
 import {
@@ -172,14 +173,115 @@ test('clientLimit usa una IP acotada, agrupa por IP y degrada en memoria sin lan
   const first = clientLimit({
     headers: { 'x-forwarded-for': '203.0.113.8, 10.0.0.1', 'x-real-ip': '198.51.100.7' }
   }, { prefix: 'contract-test' });
-  const same = clientLimit({ headers: { 'x-real-ip': '203.0.113.8' } }, { prefix: 'contract-test' });
-  const other = clientLimit({ headers: { 'x-real-ip': '198.51.100.7' } }, { prefix: 'contract-test' });
+  const same = clientLimit({ headers: { 'x-real-ip': '198.51.100.7' } }, { prefix: 'contract-test' });
+  const other = clientLimit({ headers: { 'x-real-ip': '192.0.2.44' } }, { prefix: 'contract-test' });
 
-  assert.equal(first.key, 'ip:203.0.113.8');
+  assert.equal(first.key, 'ip:198.51.100.7');
   assert.equal(same.key, first.key);
-  assert.equal(other.key, 'ip:198.51.100.7');
+  assert.equal(other.key, 'ip:192.0.2.44');
   assert.equal(typeof first.limited, 'boolean');
   assert.doesNotThrow(() => clientLimit({ headers: { get() { throw new Error('hostil'); } } }));
+});
+
+test('isCrossOriginRequest bloquea origen externo y permite same-origin o clientes sin Origin', () => {
+  assert.equal(isCrossOriginRequest({ headers: { origin: 'https://evil.example', host: 'claselab.vercel.app' } }), true);
+  assert.equal(isCrossOriginRequest({ headers: { origin: 'https://claselab.vercel.app', host: 'claselab.vercel.app' } }), false);
+  assert.equal(isCrossOriginRequest({ headers: { 'sec-fetch-site': 'cross-site', host: 'claselab.vercel.app' } }), true);
+  assert.equal(isCrossOriginRequest({ headers: { host: 'claselab.vercel.app' } }), false);
+  assert.equal(isCrossOriginRequest({ headers: { origin: 'not a url', host: 'claselab.vercel.app' } }), true);
+});
+
+test('clientLimit prefiere x-real-ip frente a un x-forwarded-for manipulable', () => {
+  const result = clientLimit({
+    headers: { 'x-real-ip': '198.51.100.21', 'x-forwarded-for': '203.0.113.99' }
+  }, { prefix: 'trusted-ip-test' });
+  assert.equal(result.key, 'ip:198.51.100.21');
+});
+
+test('el endpoint de estudio rechaza tipos de contenido distintos de JSON', async () => {
+  const res = {
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; }
+  };
+  await handlerEstudiar({
+    method: 'POST',
+    headers: { host: 'claselab.vercel.app', 'x-real-ip': '203.0.113.83', 'content-type': 'text/plain' },
+    body: { transcripcion: 'Texto de prueba.' }
+  }, res);
+  assert.equal(res.statusCode, 415);
+  assert.match(res.body.error, /application\/json/i);
+});
+
+test('los endpoints públicos no usan una clave Groq compartida del servidor', async () => {
+  const originalKey = process.env.GROQ_API_KEY;
+  const originalFetch = globalThis.fetch;
+  let providerCalls = 0;
+  process.env.GROQ_API_KEY = 'gsk_server_secret_must_not_be_used';
+  globalThis.fetch = async () => {
+    providerCalls += 1;
+    return new Response('{}', { status: 200 });
+  };
+  const response = () => ({
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; }
+  });
+
+  try {
+    const studyRes = response();
+    await handlerEstudiar({
+      method: 'POST',
+      headers: { host: 'claselab.vercel.app', 'x-real-ip': '203.0.113.81', 'content-type': 'application/json' },
+      body: { transcripcion: 'Texto de prueba con suficiente contenido.' }
+    }, studyRes);
+
+    const audioRes = response();
+    await handlerTranscribe({
+      method: 'POST',
+      headers: { host: 'claselab.vercel.app', 'x-real-ip': '203.0.113.82', 'content-length': '3' },
+      async *[Symbol.asyncIterator]() { yield Buffer.from('abc'); }
+    }, audioRes);
+
+    assert.equal(studyRes.statusCode, 401);
+    assert.equal(audioRes.statusCode, 401);
+    assert.equal(providerCalls, 0, 'No debe llamar al proveedor con la clave compartida del servidor');
+  } finally {
+    if (originalKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = originalKey;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('los endpoints IA rechazan peticiones cross-origin antes de llamar al proveedor', async () => {
+  const response = () => ({
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; }
+  });
+  const req = {
+    method: 'POST',
+    headers: {
+      origin: 'https://sitio-malicioso.example',
+      host: 'claselab.vercel.app',
+      'x-real-ip': '203.0.113.77',
+      'x-groq-key': 'clave-de-prueba'
+    },
+    body: { transcripcion: 'Texto de prueba suficientemente largo.' }
+  };
+  const estudiar = response();
+  const transcribir = response();
+
+  await handlerEstudiar(req, estudiar);
+  await handlerTranscribe({ ...req, headers: { ...req.headers, 'content-length': '0' } }, transcribir);
+
+  assert.equal(estudiar.statusCode, 403);
+  assert.equal(transcribir.statusCode, 403);
+  assert.match(estudiar.body.error, /origen/i);
+  assert.match(transcribir.body.error, /origen/i);
 });
 
 test('readBodyWithLimit rechaza durante la lectura un cuerpo mayor a 24 MB', async () => {

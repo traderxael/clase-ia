@@ -1,5 +1,5 @@
 // Vercel serverless: genera material de estudio con Llama 3.3 70B (Groq).
-import { clientLimit } from './http-guard.mjs';
+import { clientLimit, isCrossOriginRequest } from './http-guard.mjs';
 import { condensarPorLotes, normalizarEstudio, splitTranscript, validarEstudio } from './study-contract.mjs';
 // Entrada: { transcripcion, tema?, materia?, idioma?, modo?: 'condensar' }
 // Salida:  { resumen, puntos_clave[], conceptos[], notas_md, quiz[], flashcards[], preguntas_examen[], errores_comunes[] }
@@ -47,6 +47,7 @@ async function groqChat(key, messages, opts) {
   const r = await fetch(GROQ_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(50_000),
     body: JSON.stringify(Object.assign({
       model: MODEL,
       temperature: 0.4,
@@ -127,7 +128,16 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Usa POST' });
 
   try {
-    const limit = clientLimit(req, { prefix: 'estudiar' });
+    if (isCrossOriginRequest(req)) {
+      return res.status(403).json({ error: 'Solicitud de origen no permitido.' });
+    }
+
+    const contentType = boundedText(req.headers?.['content-type'], 100).split(';', 1)[0].trim().toLowerCase();
+    if (contentType !== 'application/json') {
+      return res.status(415).json({ error: 'El contenido debe enviarse como application/json.' });
+    }
+
+    const limit = clientLimit(req, { prefix: 'estudiar', maxHits: 5 });
     if (limit.limited) {
       return res.status(429).json({ error: 'Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo.' });
     }
@@ -146,8 +156,12 @@ export default async function handler(req, res) {
       return res.status(413).json({ error: `La transcripción supera el máximo de ${MAX_TRANSCRIPT_CHARS} caracteres. Divídela en segmentos más cortos.` });
     }
 
-    const key = boundedText(process.env.GROQ_API_KEY || req.headers['x-groq-key'], 500);
-    if (!key) return res.status(500).json({ error: 'Falta GROQ_API_KEY. Configúrala en Ajustes o en Vercel.' });
+    // Nunca usar una clave compartida del servidor en un endpoint público.
+    // Cada persona aporta su propia clave desde Ajustes (BYOK).
+    const key = boundedText(req.headers['x-groq-key'], 500);
+    if (!key || /[\r\n]/.test(key)) {
+      return res.status(401).json({ error: 'Configura tu clave de Groq en Ajustes para usar la IA.' });
+    }
 
     if (modo === 'condensar') {
       const condensed = await condensarPorLotes(
@@ -177,7 +191,9 @@ export default async function handler(req, res) {
       batchesTotal
     });
   } catch (error) {
-    const status = Number.isInteger(error?.status) ? error.status : 500;
+    const status = error?.name === 'TimeoutError' || error?.name === 'AbortError'
+      ? 504
+      : Number.isInteger(error?.status) ? error.status : 500;
     return res.status(status).json({ error: boundedText(error?.message || error, 1_000) || 'Error interno de la API' });
   }
 }
